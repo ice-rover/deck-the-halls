@@ -31,6 +31,14 @@ const until = (page, fn, arg, timeout = 10000) => page.waitForFunction(fn, arg, 
 async function run(name, ctxOpts, { touch }) {
   console.log(`\n=== ${name} ===`);
   const ctx = await browser.newContext(ctxOpts);
+  // Self-contained check: block every request that leaves the local server.
+  const external = [];
+  await ctx.route('**/*', (route) => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1') return route.continue();
+    external.push(u.href);
+    return route.abort();
+  });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
@@ -41,6 +49,8 @@ async function run(name, ctxOpts, { touch }) {
   await page.waitForFunction(() => !document.querySelector('#btn-start').disabled, null, { timeout: 120000 });
   const source = await page.evaluate(() => window.__deck.worldSource);
   ok(true, `world loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${source}`);
+  ok(/snapshot/.test(source) && /25 terrain tiles/.test(source) && !/remote/.test(source) && external.length === 0,
+    `loads with no outside network (${external.length} external requests${external.length ? `: ${external.slice(0, 3).join(', ')}` : ''})`);
   await page.screenshot({ path: join(shots, `${name}-1-menu.png`) });
 
   await page.click('#btn-start');
@@ -48,6 +58,21 @@ async function run(name, ctxOpts, { touch }) {
   const st = await page.evaluate(() => ({ state: __deck.game.state, y: __deck.sleigh.pos.y, z: __deck.sleigh.pos.z, speed: __deck.sleigh.speed }));
   ok(st.state === 'playing' && st.z < 1800, `flying after start (alt ${st.y.toFixed(0)} m, ${(st.speed * 3.6).toFixed(0)} km/h)`);
   await page.screenshot({ path: join(shots, `${name}-2-flying.png`) });
+
+  if (touch) {
+    // Simulate a landscape notch: safe-area insets push the buttons inward.
+    await page.addStyleTag({ content: ':root { --safe-l: 47px !important; --safe-r: 47px !important; }' });
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await page.waitForTimeout(300);
+    const lay = await page.evaluate(() => {
+      const p = document.querySelector('#btn-pause').getBoundingClientRect();
+      const a = document.querySelector('#btn-assist').getBoundingClientRect();
+      return { left: __deck.hud.layout.left, right: __deck.hud.layout.right, pauseRight: p.right, assistRight: a.right };
+    });
+    ok(lay.pauseRight > 90 && lay.left >= lay.pauseRight + 8 && Math.abs(lay.right - lay.assistRight) < 1,
+      `score clears the pause button with a notch (text x ${lay.left.toFixed(0)}, button ends ${lay.pauseRight.toFixed(0)})`);
+    await page.screenshot({ path: join(shots, `${name}-2b-notch.png`) });
+  }
 
   // Frame rate under software WebGL (real GPUs are much faster).
   const fps = await page.evaluate(() => new Promise((r) => {
@@ -178,9 +203,41 @@ async function run(name, ctxOpts, { touch }) {
   await ctx.close();
 }
 
+// Offline: one online visit installs the service worker, then the network is cut.
+async function runOffline() {
+  console.log('\n=== offline (phone) ===');
+  const ctx = await browser.newContext({ ...devices['iPhone 13 landscape'] });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url);
+  const ready = await until(page, () => __deck.offline.ready, null, 60000);
+  const cached = await page.evaluate(async () => {
+    const keys = await caches.keys();
+    const c = await caches.open(keys.find((k) => k.startsWith('deck-the-halls-')));
+    return (await c.keys()).length;
+  });
+  ok(ready && cached > 40, `service worker installed, ${cached} files cached`);
+
+  await ctx.setOffline(true);
+  const t0 = Date.now();
+  await page.reload();
+  const loaded = await until(page, () => !document.querySelector('#btn-start').disabled, null, 60000);
+  const info = await page.evaluate(() => ({ src: __deck.worldSource, online: navigator.onLine, sw: !!navigator.serviceWorker.controller, note: document.querySelector('#offline').textContent }));
+  ok(loaded && !info.online && info.sw && /snapshot/.test(info.src) && /25 terrain tiles/.test(info.src),
+    `reloads with network off in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${info.src}`);
+  await page.tap('#btn-start');
+  ok(await until(page, () => __deck.game.state === 'playing' && __deck.sleigh.pos.z < 1790), 'plays offline');
+  await until(page, () => /offline/.test(document.querySelector('#offline').textContent), null, 5000);
+  await page.screenshot({ path: join(shots, 'offline-flying.png') });
+  ok(errors.length === 0, `no page errors offline${errors.length ? `: ${errors.join('; ')}` : ''}`);
+  await ctx.close();
+}
+
 try {
   await run('desktop', { viewport: { width: 1280, height: 720 } }, { touch: false });
   await run('phone', { ...devices['iPhone 13 landscape'] }, { touch: true });
+  await runOffline();
 } finally {
   await browser.close();
   server.close();

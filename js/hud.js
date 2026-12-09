@@ -29,6 +29,20 @@ export class Hud {
     this.canvas.height = Math.round(this.h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.scale = clamp(Math.min(this.w, this.h) / 420, 0.75, 1.4);
+    this.measure();
+  }
+
+  // Corner text is placed beside the real DOM buttons, which already include the
+  // safe-area insets (notch / rounded corners) that the canvas knows nothing about.
+  measure() {
+    const pause = document.querySelector('#btn-pause')?.getBoundingClientRect();
+    const assist = document.querySelector('#btn-assist')?.getBoundingClientRect();
+    const pad = 14;
+    this.layout = {
+      left: pause && pause.width ? pause.right + 12 : 72,
+      top: pause && pause.height ? pause.top : pad,
+      right: assist && assist.width ? assist.right : this.w - pad,
+    };
   }
 
   flash(text, { color = HUD, time = 1.8, size = 1 } = {}) {
@@ -267,22 +281,21 @@ export class Hud {
 
   #status(s, k) {
     const ctx = this.ctx;
-    const pad = 14 * k;
-    const left = 66 + 8 * k; // clear of the 44 px pause button
+    const { left, top, right } = this.layout;
     ctx.textAlign = 'left';
     ctx.fillStyle = GOLD;
     ctx.font = `bold ${Math.round(16 * k)}px ui-monospace, Menlo, Consolas, monospace`;
-    ctx.fillText(`🎁 ${s.presents}`, left, pad + 10 * k);
+    ctx.fillText(`🎁 ${s.presents}`, left, top + 10 * k);
     ctx.fillStyle = HUD;
-    ctx.fillText(`${s.score}`, left, pad + 32 * k);
+    ctx.fillText(`${s.score}`, left, top + 32 * k);
     ctx.font = `${Math.round(13 * k)}px ui-monospace, Menlo, Consolas, monospace`;
 
     ctx.textAlign = 'right';
     ctx.fillStyle = HUD;
-    ctx.fillText(`DELIVERED ${s.delivered}/${s.totalTargets}`, this.w - pad, pad + 10 * k);
+    ctx.fillText(`DELIVERED ${s.delivered}/${s.totalTargets}`, right, top + 10 * k);
     if (s.multiplier > 1) {
       ctx.fillStyle = GOLD;
-      ctx.fillText(`STREAK ×${s.multiplier}`, this.w - pad, pad + 30 * k);
+      ctx.fillText(`STREAK ×${s.multiplier}`, right, top + 28 * k);
     }
 
     // Mode and warnings above the reticle.

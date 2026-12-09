@@ -7,9 +7,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <title>Deck the Halls</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">
-    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+    { "imports": { "three": "./vendor/three/three.module.js" } }
   </script>
 </head>
 <body>
@@ -59,6 +62,7 @@
         </table>
         <p>Assist keeps the wings level, holds the nose near the horizon, pulls up near the ground and widens the lock cone.</p>
       </details>
+      <p id="offline" class="credits"></p>
       <p id="credits" class="credits"></p>
     </div>
   </div>

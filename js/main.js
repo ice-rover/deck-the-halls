@@ -52,12 +52,17 @@ input.addSource(new GamepadSource());
 const sleigh = new Sleigh(CONFIG.flight);
 sleigh.reset(G.spawn);
 
-window.addEventListener('resize', () => {
+function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   hud.resize();
-});
+}
+window.addEventListener('resize', onResize);
+// Safe-area insets and button positions settle a moment after rotation/fullscreen.
+for (const ev of ['orientationchange', 'fullscreenchange']) {
+  window.addEventListener(ev, () => setTimeout(onResize, 350));
+}
 
 // ---------- world ----------
 let terrain, city, targets, presents, surfaceAt;
@@ -106,7 +111,9 @@ async function loadWorld() {
   surfaceAt = (x, z) => Math.max(terrain.heightAt(x, z), city.roofAt(x, z));
   presents = new PresentSystem(scene, { onHit, onMiss, surfaceAt });
 
-  const tiles = terrain.loadedTiles ? `${terrain.loadedTiles} terrain tiles` : 'flat terrain (tiles unavailable)';
+  const tiles = terrain.loadedTiles
+    ? `${terrain.loadedTiles} terrain tiles${terrain.localTiles === terrain.loadedTiles ? '' : ` (${terrain.loadedTiles - terrain.localTiles} remote)`}`
+    : 'flat terrain (tiles unavailable)';
   worldSource = `${b.source} · ${city.records.length} buildings · ${targets.list.length} chimneys · ${tiles}`;
   console.info(worldSource);
   $('#credits').textContent = `${b.fallback ? '' : `Map data ${OSM_ATTRIBUTION}. `}${TERRAIN_ATTRIBUTION}.`;
@@ -135,6 +142,7 @@ function newGame() {
   input.setThrottle(CONFIG.flight.startThrottle);
   touch.setAssist(sleigh.assist);
   hud.messages.length = 0;
+  hud.measure();
   hud.flash('Merry Christmas Eve! Lock a chimney and fire', { time: 3.5, color: '#ffc93c' });
   showOverlay(null);
   requestImmersive();
@@ -369,5 +377,20 @@ loadWorld()
     status(`Could not build the world: ${e.message}`);
   });
 
+// ---------- offline support ----------
+// The service worker precaches every game file, so after one visit the game
+// loads with no connection (and can be installed to the home screen).
+const offline = { ready: false };
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker
+    .register('sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => {
+      offline.ready = true;
+      $('#offline').textContent = navigator.onLine ? '✓ Ready to play offline' : '✓ Playing offline';
+    })
+    .catch((e) => console.warn('service worker failed', e));
+}
+
 // Debug handle for the console and automated smoke tests.
-window.__deck = { game, sleigh, input, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame };
+window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame };

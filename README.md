@@ -16,7 +16,22 @@ python3 -m http.server 8000     # or: npm run serve
 Open <http://localhost:8000>. To test on a phone on the same Wi-Fi, open `http://<computer-ip>:8000`.
 Fullscreen and orientation lock need HTTPS on most phones, but the game plays without them.
 
-The page loads three.js r170 from jsDelivr, so the first load needs internet access.
+## Offline
+
+Everything the game needs is in this folder, so it makes no network requests:
+
+- three.js r170 in `vendor/three/` (MIT licence included)
+- the OSM building snapshot in `data/helsinki.json`
+- the 25 terrain tiles in `data/terrain/`
+
+On the web (GitHub Pages or any HTTPS host), `sw.js` precaches every file on the first visit.
+After that, the game loads with no connection. On a phone, *Add to Home Screen* installs it as a
+fullscreen landscape app (`manifest.webmanifest`, icons in `icons/`). The menu shows
+"✓ Ready to play offline" once the cache is complete.
+
+**After changing any game file, run `npm run build:sw` before committing.** It rewrites the
+file list and content hash in `sw.js`, which tells installed copies to update. `npm test` fails if
+you forget.
 
 ## Test
 
@@ -24,6 +39,8 @@ The page loads three.js r170 from jsDelivr, so the first load needs internet acc
 npm install && npx playwright install chromium   # once
 npm test                                          # screenshots go to test-results/
 ```
+
+`npm test` first checks that `sw.js` is up to date.
 
 `tools/smoke-test.mjs` serves the folder, opens the game in headless Chromium on a desktop
 viewport and an emulated landscape iPhone, then:
@@ -34,6 +51,9 @@ viewport and an emulated landscape iPhone, then:
 - moves the throttle slider and toggles assist
 - crashes, pauses, resumes and empties the sack to end the round
 - fails on any page error
+- blocks every request that leaves the local server, so the game must load from the folder alone
+- simulates a landscape notch on the phone and checks the HUD stays clear of the buttons
+- runs an offline pass: one visit installs the service worker, then the network is cut and the game must reload and play
 
 Headless Chromium uses software WebGL at about 4–8 fps, so these runs check behaviour, not performance.
 
@@ -70,7 +90,8 @@ pulls up automatically near the ground or roofs, and widens the lock cone by 3°
      (set `OVERPASS_URL=…` to pick a server)
   2. live Overpass API (`js/osm.js`, `OVERPASS_URLS`)
   3. a procedural stand-in town (`js/fallback.js`), so the game always plays
-- **Terrain:** AWS Terrain Tiles (Terrarium PNGs, zoom 13, 5×5 tiles), loaded live.
+- **Terrain:** AWS Terrain Tiles (Terrarium PNGs, zoom 13, 5×5 tiles), baked into `data/terrain/`
+  by `node tools/fetch-terrain.mjs`. The game falls back to the live tile server for any tile missing locally.
   The sea is clamped to 0 m.
 - Origin and projection: `js/geo.js` (local metres, +x east, −z north).
 
@@ -92,7 +113,14 @@ js/osm.js           Overpass query/parse (shared with tools/)
 js/sky.js           night sky, moon, stars, snow
 js/sleigh.js        placeholder sleigh rim + reindeer (swap for real models)
 js/fallback.js      procedural town
-tools/fetch-osm.mjs bake the OSM snapshot
+tools/fetch-osm.mjs bake the OSM snapshot (Node)
+tools/snapshot-browser.mjs  bake it through headless Chromium (use this if Overpass refuses Node)
+tools/fetch-terrain.mjs     bake the terrain tiles
+tools/build-sw.mjs  write the service worker's precache list + version
+tools/make-icons.mjs render the app icons
+tools/smoke-test.mjs browser test (npm test)
+sw.js               service worker (offline)
+vendor/three/       three.js r170 + licence
 ```
 
 To add an input device, write a class with `poll(dt, frame)` (see `js/input/manager.js`) and register it with `input.addSource(...)`.
@@ -101,4 +129,5 @@ To add an input device, write a class with `poll(dt, frame)` (see `js/input/mana
 
 Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
 Terrain from AWS Terrain Tiles; see <https://github.com/tilezen/joerd/blob/master/docs/attribution.md> for the sources.
+three.js © three.js authors, MIT licence (`vendor/three/LICENSE`).
 All game art is placeholder and original.

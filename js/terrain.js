@@ -2,16 +2,12 @@
 // height(m) = R*256 + G + B/256 - 32768
 
 import * as THREE from 'three';
-import { ORIGIN, toLatLon } from './geo.js';
+import { toLatLon, lonToTileX, latToTileY, originTiles } from './geo.js';
 
 export const TERRAIN_ATTRIBUTION = 'Terrain: AWS Terrain Tiles (Mapzen; SRTM, GMTED, ETOPO1 and others)';
-const tileUrl = (z, x, y) => `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/${z}/${x}/${y}.png`;
-
-const lonToTileX = (lon, z) => ((lon + 180) / 360) * 2 ** z;
-const latToTileY = (lat, z) => {
-  const r = (lat * Math.PI) / 180;
-  return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z;
-};
+// Baked copies (tools/fetch-terrain.mjs) are tried first so the game works offline.
+export const localTileUrl = (z, x, y) => `data/terrain/${z}/${x}/${y}.png`;
+export const remoteTileUrl = (z, x, y) => `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/${z}/${x}/${y}.png`;
 
 function loadImage(url) {
   return new Promise((resolve, reject) => {
@@ -32,11 +28,12 @@ export class Terrain {
   }
 
   async load({ zoom = 13, tileRadius = 2 } = {}) {
-    const n = tileRadius * 2 + 1;
+    const { x0, y0, n, tiles } = originTiles(zoom, tileRadius);
     this.zoom = zoom;
-    this.tx0 = Math.floor(lonToTileX(ORIGIN.lon, zoom)) - tileRadius;
-    this.ty0 = Math.floor(latToTileY(ORIGIN.lat, zoom)) - tileRadius;
+    this.tx0 = x0;
+    this.ty0 = y0;
     this.size = 256 * n;
+    this.localTiles = 0;
 
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = this.size;
@@ -44,21 +41,18 @@ export class Terrain {
     ctx.fillStyle = 'rgb(128,0,0)'; // encodes 0 m: missing tiles become sea level
     ctx.fillRect(0, 0, this.size, this.size);
 
-    const jobs = [];
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const url = tileUrl(zoom, this.tx0 + i, this.ty0 + j);
-        jobs.push(
-          loadImage(url)
-            .then((img) => {
-              ctx.drawImage(img, i * 256, j * 256);
-              this.loadedTiles++;
-            })
-            .catch(() => this.failedTiles++),
-        );
-      }
-    }
-    await Promise.all(jobs);
+    await Promise.all(
+      tiles.map(({ z, x, y, i, j }) =>
+        loadImage(localTileUrl(z, x, y))
+          .then((img) => (this.localTiles++, img))
+          .catch(() => loadImage(remoteTileUrl(z, x, y)))
+          .then((img) => {
+            ctx.drawImage(img, i * 256, j * 256);
+            this.loadedTiles++;
+          })
+          .catch(() => this.failedTiles++),
+      ),
+    );
 
     const px = ctx.getImageData(0, 0, this.size, this.size).data;
     const h = new Float32Array(this.size * this.size);
