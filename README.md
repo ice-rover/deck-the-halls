@@ -65,7 +65,8 @@ pulls up automatically near the ground or roofs, and widens the lock cone by 3°
 ## World data
 
 - **Buildings:** OpenStreetMap, loaded in this order:
-  1. `data/helsinki.json`, a baked snapshot made with `node tools/fetch-osm.mjs [radius_m]`
+  1. `data/helsinki.json`, a baked snapshot (committed; ~2,800 buildings within 1.4 km). Rebuild it with
+     `node tools/snapshot-browser.mjs [radius_m]`, which fetches through headless Chromium, or `node tools/fetch-osm.mjs [radius_m]`
      (set `OVERPASS_URL=…` to pick a server)
   2. live Overpass API (`js/osm.js`, `OVERPASS_URLS`)
   3. a procedural stand-in town (`js/fallback.js`), so the game always plays

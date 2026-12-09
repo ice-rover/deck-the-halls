@@ -120,11 +120,26 @@ export async function fetchOverpass(bbox, { signal, url = OVERPASS_URL } = {}) {
   return parseOverpass(json);
 }
 
+// The data/helsinki.json format read by main.js.
+export function makeSnapshot(buildings, { origin, radius, source }) {
+  return {
+    version: 1,
+    origin,
+    radius,
+    generated: new Date().toISOString(),
+    source,
+    attribution: OSM_ATTRIBUTION,
+    buildings,
+  };
+}
+
 export async function fetchOverpassAny(bbox, { signal, urls = OVERPASS_URLS, onError } = {}) {
   let last;
   for (const url of urls) {
     try {
-      return await fetchOverpass(bbox, { signal, url });
+      const list = await fetchOverpass(bbox, { signal, url });
+      fetchOverpassAny.lastUrl = url;
+      return list;
     } catch (e) {
       last = e;
       onError?.(url, e);
