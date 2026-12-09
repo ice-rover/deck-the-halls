@@ -136,8 +136,8 @@ html, body {
 }
 #btn-assist {
   position: absolute;
-  right: calc(78px + var(--safe-r));
-  bottom: calc(142px + var(--safe-b));
+  right: calc(12px + var(--safe-r));
+  top: calc(64px + var(--safe-t));
   width: 104px;
   height: 40px;
   border-radius: 10px;

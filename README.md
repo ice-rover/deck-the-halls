@@ -18,6 +18,25 @@ Fullscreen and orientation lock need HTTPS on most phones, but the game plays wi
 
 The page loads three.js r170 from jsDelivr, so the first load needs internet access.
 
+## Test
+
+```sh
+npm install && npx playwright install chromium   # once
+npm test                                          # screenshots go to test-results/
+```
+
+`tools/smoke-test.mjs` serves the folder, opens the game in headless Chromium on a desktop
+viewport and an emulated landscape iPhone, then:
+
+- checks that the world loads and the sleigh flies
+- locks and delivers a present, using Space on desktop and the FIRE button on the phone
+- banks with the keyboard and with a real touch drag on the stick
+- moves the throttle slider and toggles assist
+- crashes, pauses, resumes and empties the sack to end the round
+- fails on any page error
+
+Headless Chromium uses software WebGL at about 4–8 fps, so these runs check behaviour, not performance.
+
 ## Controls
 
 | | Touch | Keyboard | Gamepad (standard mapping, e.g. DS4) |

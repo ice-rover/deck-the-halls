@@ -9,6 +9,8 @@ const HUD_DIM = 'rgba(125,255,178,0.55)';
 const WARN = '#ff5a4f';
 const GOLD = '#ffc93c';
 const DEG = 180 / Math.PI;
+const MARKER_RANGE = 1500;
+const MARKER_MAX = 30;
 const _v = new THREE.Vector3();
 
 export class Hud {
@@ -147,16 +149,20 @@ export class Hud {
     const { camera, targets, lock, sleigh } = s;
     const pos = sleigh.pos;
 
-    // Diamonds over nearby open chimneys.
+    // Diamonds over the nearest open chimneys.
     ctx.lineWidth = 1.5;
+    const near = [];
     for (const t of targets.list) {
       if (t.state === 'delivered' || t === lock.target) continue;
       const d = t.pos.distanceTo(pos);
-      if (d > 2500) continue;
+      if (d <= MARKER_RANGE) near.push([d, t]);
+    }
+    near.sort((a, b) => a[0] - b[0]);
+    for (const [d, t] of near.slice(0, MARKER_MAX)) {
       const p = this.project(camera, t.pos);
       if (!p.front || p.x < 0 || p.x > this.w || p.y < 0 || p.y > this.h) continue;
       const r = (t.state === 'pending' ? 4 : 6) * k;
-      ctx.globalAlpha = clamp(1.2 - d / 2500, 0.25, 1);
+      ctx.globalAlpha = clamp(1.2 - d / MARKER_RANGE, 0.3, 1);
       ctx.strokeStyle = t.state === 'pending' ? '#ffffff' : GOLD;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y - r);
@@ -262,7 +268,7 @@ export class Hud {
   #status(s, k) {
     const ctx = this.ctx;
     const pad = 14 * k;
-    const left = 64 * k; // clear of the pause button
+    const left = 66 + 8 * k; // clear of the 44 px pause button
     ctx.textAlign = 'left';
     ctx.fillStyle = GOLD;
     ctx.font = `bold ${Math.round(16 * k)}px ui-monospace, Menlo, Consolas, monospace`;

@@ -3,6 +3,8 @@
 
 import * as THREE from 'three';
 
+const TEAM_Y = -5.4; // reindeer height relative to the eye
+
 function reindeer(lead) {
   const brown = new THREE.MeshLambertMaterial({ color: 0x6b4423, emissive: 0x1a0e06 });
   const dark = new THREE.MeshLambertMaterial({ color: 0x3b2614, emissive: 0x0d0703 });
@@ -53,12 +55,13 @@ export class SleighView {
     camera.add(this.group);
 
     // Dashboard rim along the bottom of the view.
-    const red = new THREE.MeshLambertMaterial({ color: 0x9b111e, emissive: 0x2a0306 });
+    const red = new THREE.MeshLambertMaterial({ color: 0x5a0a12, emissive: 0x1a0205 });
     const gold = new THREE.MeshLambertMaterial({ color: 0xd4a537, emissive: 0x3a2a08 });
-    const dash = new THREE.Mesh(new THREE.BoxGeometry(7, 0.5, 0.9), red);
-    dash.position.set(0, -1.32, -1.7);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(7, 0.06, 0.95), gold);
-    trim.position.set(0, -1.06, -1.7);
+    // Only a thin strip peeks into view: the top sits just above the bottom edge.
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(9, 0.3, 0.6), red);
+    dash.position.set(0, -1.25, -1.6);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(9, 0.04, 0.05), gold);
+    trim.position.set(0, -1.09, -1.89);
     this.group.add(dash, trim);
 
     // Reindeer team in pairs ahead and below the eye line.
@@ -67,7 +70,7 @@ export class SleighView {
     for (let i = 0; i < pairs; i++) {
       for (const side of [-1, 1]) {
         const r = reindeer(i === pairs - 1 && side === -1);
-        r.position.set(side * 0.9, -4.6, -11 - i * 3.6);
+        r.position.set(side * 0.9, TEAM_Y, -11 - i * 3.6);
         r.userData.phase = i * 0.8 + (side > 0 ? 0.4 : 0);
         this.group.add(r);
         this.team.push(r);
@@ -89,7 +92,7 @@ export class SleighView {
     const gallop = 4 + speed * 0.05;
     for (const r of this.team) {
       const ph = time * gallop + r.userData.phase;
-      r.position.y = -4.6 + Math.sin(ph) * 0.12;
+      r.position.y = TEAM_Y + Math.sin(ph) * 0.12;
       r.userData.legs.forEach((leg, k) => (leg.rotation.x = Math.sin(ph + (k % 2 ? Math.PI : 0)) * 0.7));
     }
   }

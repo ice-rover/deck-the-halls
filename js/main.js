@@ -119,14 +119,14 @@ async function loadWorld() {
 const game = {
   state: 'loading', // loading | menu | playing | paused | over
   score: 0, presents: G.presents, delivered: 0, streak: 0, fired: 0,
-  cooldown: 0, time: 0, invuln: 0, endTimer: -1,
+  cooldown: 0, time: 0, invuln: 0, endTimer: -1, crashLog: [],
 };
 const multiplier = () => Math.min(5, 1 + Math.floor(game.streak / 3));
 
 function newGame() {
   Object.assign(game, {
     state: 'playing', score: 0, presents: G.presents, delivered: 0, streak: 0, fired: 0,
-    cooldown: 0, invuln: 1, endTimer: -1,
+    cooldown: 0, invuln: 1, endTimer: -1, crashLog: [],
   });
   targets.reset();
   presents.clear();
@@ -184,6 +184,9 @@ function fire() {
 }
 
 function crash() {
+  const p = sleigh.pos;
+  const hitBuilding = city.buildingAt(p.x, p.y, p.z);
+  game.crashLog.push({ t: +game.time.toFixed(2), x: +p.x.toFixed(0), y: +p.y.toFixed(1), z: +p.z.toFixed(0), building: hitBuilding?.id || null });
   effects.burst(sleigh.pos, { color: 0xffffff, count: 120, speed: 14, life: 1.6, size: 2 });
   const lost = Math.min(G.crashPenalty, game.presents);
   game.presents -= lost;

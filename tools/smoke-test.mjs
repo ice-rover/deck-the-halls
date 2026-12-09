@@ -1,0 +1,202 @@
+#!/usr/bin/env node
+// Browser smoke test: serves the folder, loads the game in headless Chromium
+// (desktop + phone landscape), plays a delivery, a crash and the touch stick,
+// and saves screenshots.
+// Usage: node tools/smoke-test.mjs [screenshot_dir]
+
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { extname, join, normalize, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices } from 'playwright';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const shots = process.argv[2] || join(root, 'test-results');
+await mkdir(shots, { recursive: true });
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
+const server = createServer(async (req, res) => {
+  let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+  if (path.endsWith('/')) path += 'index.html';
+  try {
+    const body = await readFile(join(root, path));
+    res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(404).end('not found');
+  }
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const url = `http://127.0.0.1:${server.address().port}/`;
+
+let fails = 0;
+const ok = (c, m) => {
+  console.log(`${c ? 'PASS' : 'FAIL'}  ${m}`);
+  if (!c) fails++;
+};
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+
+// Wait for a condition; headless software WebGL can run at ~4 fps.
+const until = (page, fn, arg, timeout = 10000) => page.waitForFunction(fn, arg, { timeout, polling: 50 }).then(() => true, () => false);
+
+async function run(name, ctxOpts, { touch }) {
+  console.log(`\n=== ${name} ===`);
+  const ctx = await browser.newContext(ctxOpts);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && !/404|Failed to load resource/.test(m.text()) && errors.push(`console: ${m.text()}`));
+
+  const t0 = Date.now();
+  await page.goto(url);
+  await page.waitForFunction(() => !document.querySelector('#btn-start').disabled, null, { timeout: 120000 });
+  const source = await page.evaluate(() => window.__deck.worldSource);
+  ok(true, `world loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${source}`);
+  await page.screenshot({ path: join(shots, `${name}-1-menu.png`) });
+
+  await page.click('#btn-start');
+  await page.waitForTimeout(2500);
+  const st = await page.evaluate(() => ({ state: __deck.game.state, y: __deck.sleigh.pos.y, z: __deck.sleigh.pos.z, speed: __deck.sleigh.speed }));
+  ok(st.state === 'playing' && st.z < 1800, `flying after start (alt ${st.y.toFixed(0)} m, ${(st.speed * 3.6).toFixed(0)} km/h)`);
+  await page.screenshot({ path: join(shots, `${name}-2-flying.png`) });
+
+  // Frame rate under software WebGL (real GPUs are much faster).
+  const fps = await page.evaluate(() => new Promise((r) => {
+    let n = 0;
+    const s = performance.now();
+    const f = () => (++n, performance.now() - s < 2000 ? requestAnimationFrame(f) : r((n * 1000) / (performance.now() - s)));
+    requestAnimationFrame(f);
+  }));
+  console.log(`INFO  ${fps.toFixed(1)} fps in headless software WebGL`);
+
+  // Aim straight at a chimney 350 m away, assist off so the nose stays on it.
+  await page.evaluate(() => {
+    const { sleigh, targets } = __deck;
+    const t = targets.list.find((x) => x.state === 'open');
+    window.__t = t;
+    sleigh.assist = false;
+    __deck.input.setThrottle(0.5);
+    const d = { x: 0, y: 120, z: 330 };
+    sleigh.pos.set(t.pos.x + d.x, t.pos.y + d.y, t.pos.z + d.z);
+    const dx = -d.x, dy = -d.y, dz = -d.z;
+    const yaw = Math.atan2(-dx, -dz);
+    const pitch = Math.asin(dy / Math.hypot(dx, dy, dz));
+    const sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2), sx = Math.sin(pitch / 2), cx = Math.cos(pitch / 2);
+    sleigh.quat.set(cy * sx, sy * cx, -sy * sx, cy * cx);
+    sleigh.speed = 40;
+    __deck.game.invuln = 5;
+    targets.releaseLock(); // drop any lock from before the teleport
+  });
+  await page.waitForFunction(() => __deck.targets.lock.locked, null, { timeout: 15000 }).catch(() => {});
+  // The lock may pick a neighbouring chimney nearer the boresight; that's fine.
+  const lk = await page.evaluate(() => {
+    const L = __deck.targets.lock;
+    return { locked: L.locked, d: L.target ? L.target.pos.distanceTo(__deck.sleigh.pos) : -1, p: L.progress };
+  });
+  ok(lk.locked && lk.d > 0 && lk.d < 900, `reticle locks a chimney ahead (locked ${lk.locked}, range ${lk.d.toFixed(0)} m)`);
+  await page.screenshot({ path: join(shots, `${name}-3-locked.png`) });
+
+  if (touch) await page.tap('#btn-fire');
+  else await page.keyboard.press('Space');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(shots, `${name}-4-present.png`) });
+  await until(page, () => __deck.game.delivered >= 1, null, 15000);
+  // Climb away so the sleigh doesn't fly into the roof it just aimed at.
+  await page.evaluate(() => __deck.sleigh.reset({ x: 0, y: 300, z: 0, heading: 0 }));
+  const g = await page.evaluate(() => ({
+    d: __deck.game.delivered, p: __deck.game.presents, s: __deck.game.score,
+    marked: __deck.targets.list.filter((t) => t.state === 'delivered').length,
+  }));
+  ok(g.d === 1 && g.p === 49 && g.s >= 100 && g.marked === 1, `present delivered via ${touch ? 'FIRE button' : 'Space'} (score ${g.s}, presents ${g.p})`);
+  await page.screenshot({ path: join(shots, `${name}-5-delivered.png`) });
+
+  // Steering input.
+  await page.evaluate(() => {
+    const s = __deck.sleigh;
+    s.assist = true;
+    s.reset({ x: 0, y: 300, z: 0, heading: 0 });
+    __deck.game.invuln = 5;
+  });
+  if (touch) {
+    // Drag the floating stick right with a real touch sequence via CDP.
+    const cdp = await ctx.newCDPSession(page);
+    const vp = page.viewportSize();
+    const x0 = vp.width * 0.2, y0 = vp.height * 0.65;
+    const tp = (x, y) => [{ x, y, id: 1, radiusX: 5, radiusY: 5, force: 1 }];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: tp(x0, y0) });
+    for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: tp(x0 + i * 12, y0) });
+    await page.waitForTimeout(800);
+    const roll = await page.evaluate(() => ({ c: __deck.input.controls.roll, bank: __deck.sleigh.bank, dev: __deck.input.lastDevice }));
+    await page.screenshot({ path: join(shots, `${name}-6-banking.png`) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    ok(roll.c > 0.5 && roll.bank > 0.3 && roll.dev === 'touch', `touch stick banks right (roll ${roll.c.toFixed(2)}, bank ${((roll.bank * 180) / Math.PI).toFixed(0)}°)`);
+    await until(page, () => __deck.input.controls.roll === 0);
+    const c = await page.evaluate(() => __deck.input.controls.roll);
+    ok(c === 0, `stick recentres on release (roll ${c})`);
+    // Throttle slider.
+    const box = await page.locator('#throttle-track').boundingBox();
+    await page.tap('#throttle-track', { position: { x: box.width / 2, y: box.height * 0.1 } });
+    await until(page, () => __deck.input.throttle > 0.8);
+    const thr = await page.evaluate(() => __deck.input.throttle);
+    ok(thr > 0.8, `throttle slider sets throttle (${thr.toFixed(2)})`);
+  } else {
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(800);
+    const bank = await page.evaluate(() => __deck.sleigh.bank);
+    await page.screenshot({ path: join(shots, `${name}-6-banking.png`) });
+    await page.keyboard.up('KeyD');
+    ok(bank > 0.3, `D key banks right (${((bank * 180) / Math.PI).toFixed(0)}°)`);
+    await page.keyboard.press('KeyT');
+    ok(await until(page, () => !__deck.sleigh.assist), 'T toggles steering assist');
+  }
+
+  // Crash into the ground.
+  const before = await page.evaluate(() => ({ p: __deck.game.presents, n: __deck.game.crashLog.length }));
+  await page.evaluate(() => {
+    const s = __deck.sleigh;
+    s.assist = false;
+    s.pos.y = 3;
+    s.quat.set(-0.38, 0, 0, 0.92).normalize();
+    __deck.game.invuln = 0;
+  });
+  await until(page, (n) => __deck.game.crashLog.length > n, before.n);
+  const cr = await page.evaluate(() => ({ p: __deck.game.presents, y: __deck.sleigh.pos.y, n: __deck.game.crashLog.length }));
+  ok(cr.n === before.n + 1 && cr.p === before.p - 3 && cr.y > 100, `crash costs 3 presents and respawns high (presents ${before.p}→${cr.p}, alt ${cr.y.toFixed(0)})`);
+
+  // Pause / resume.
+  if (touch) await page.tap('#btn-pause');
+  else await page.keyboard.press('Escape');
+  ok(await until(page, () => __deck.game.state === 'paused' && !document.querySelector('#overlay').hidden), 'pause shows the menu');
+  await page.screenshot({ path: join(shots, `${name}-7-paused.png`) });
+  await page.click('#btn-start');
+  ok(await until(page, () => __deck.game.state === 'playing'), 'resume');
+
+  // Empty the sack → game over. Fly low over the sea so the dropped present lands fast.
+  await page.evaluate(() => {
+    __deck.game.presents = 1;
+    __deck.game.invuln = 30;
+    __deck.sleigh.assist = true;
+    __deck.sleigh.reset({ x: 0, y: 45, z: 2600, heading: 180 });
+    __deck.targets.releaseLock();
+  });
+  await page.waitForTimeout(100);
+  await page.evaluate(() => __deck.fire());
+  await page.waitForFunction(() => __deck.game.state === 'over', null, { timeout: 25000 }).catch(() => {});
+  ok(await page.evaluate(() => __deck.game.state === 'over'), 'empty sack ends the round');
+  await page.screenshot({ path: join(shots, `${name}-8-gameover.png`) });
+
+  ok(errors.length === 0, `no page errors${errors.length ? `:\n      ${errors.join('\n      ')}` : ''}`);
+  await ctx.close();
+}
+
+try {
+  await run('desktop', { viewport: { width: 1280, height: 720 } }, { touch: false });
+  await run('phone', { ...devices['iPhone 13 landscape'] }, { touch: true });
+} finally {
+  await browser.close();
+  server.close();
+}
+console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');
+console.log(`Screenshots: ${shots}`);
+process.exit(fails ? 1 : 0);

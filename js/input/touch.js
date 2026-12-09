@@ -72,6 +72,7 @@ export class TouchSource {
     };
     this.zone.addEventListener('pointerup', end);
     this.zone.addEventListener('pointercancel', end);
+    this.zone.addEventListener('lostpointercapture', end);
   }
 
   #drawKnob() {
@@ -97,6 +98,7 @@ export class TouchSource {
     };
     this.track.addEventListener('pointerup', end);
     this.track.addEventListener('pointercancel', end);
+    this.track.addEventListener('lostpointercapture', end);
   }
 
   #bindButton(el, onPress) {
