@@ -1,0 +1,230 @@
+:root {
+  --hud: #7dffb2;
+  --gold: #ffc93c;
+  --red: #ff5a4f;
+  --night: #0b1630;
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--night);
+  color: #eaf2ff;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+#scene, #hud {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: block;
+}
+#hud { pointer-events: none; }
+
+/* ---------- touch controls ---------- */
+#touch-controls {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#stick-zone {
+  position: absolute;
+  left: 0;
+  top: 18%;
+  width: 50%;
+  bottom: 0;
+  pointer-events: auto;
+}
+#stick-base {
+  position: absolute;
+  left: -60px;
+  top: -60px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 2px solid rgba(125, 255, 178, 0.45);
+  background: rgba(125, 255, 178, 0.06);
+  opacity: 0;
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+#stick-base.active { opacity: 1; }
+#stick-knob {
+  position: absolute;
+  left: 35px;
+  top: 35px;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: rgba(125, 255, 178, 0.35);
+  border: 2px solid var(--hud);
+}
+
+#throttle-track {
+  position: absolute;
+  right: calc(14px + var(--safe-r));
+  bottom: calc(24px + var(--safe-b));
+  width: 46px;
+  height: min(46vh, 260px);
+  border: 2px solid rgba(125, 255, 178, 0.5);
+  border-radius: 10px;
+  background: rgba(10, 20, 40, 0.35);
+  pointer-events: auto;
+  overflow: hidden;
+}
+#throttle-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(125, 255, 178, 0.25);
+}
+#throttle-handle {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  margin-bottom: -2px;
+  background: var(--hud);
+}
+#throttle-track span {
+  position: absolute;
+  top: 6px;
+  width: 100%;
+  text-align: center;
+  font: 11px ui-monospace, monospace;
+  color: var(--hud);
+}
+
+#touch-controls button, #btn-pause {
+  pointer-events: auto;
+  font: bold 14px ui-monospace, Menlo, monospace;
+  color: var(--hud);
+  background: rgba(10, 20, 40, 0.45);
+  border: 2px solid rgba(125, 255, 178, 0.55);
+  touch-action: none;
+}
+#btn-fire {
+  position: absolute;
+  right: calc(78px + var(--safe-r));
+  bottom: calc(24px + var(--safe-b));
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  font-size: 18px !important;
+}
+#btn-fire.locked {
+  color: #fff !important;
+  border-color: var(--red) !important;
+  background: rgba(255, 90, 79, 0.4) !important;
+  box-shadow: 0 0 18px rgba(255, 90, 79, 0.7);
+}
+#btn-assist {
+  position: absolute;
+  right: calc(78px + var(--safe-r));
+  bottom: calc(142px + var(--safe-b));
+  width: 104px;
+  height: 40px;
+  border-radius: 10px;
+  font-size: 12px !important;
+  color: rgba(125, 255, 178, 0.6) !important;
+}
+#btn-assist.on { color: var(--hud) !important; background: rgba(125, 255, 178, 0.18) !important; }
+#touch-controls button.pressed, #btn-pause.pressed { transform: scale(0.94); filter: brightness(1.4); }
+
+#btn-pause {
+  position: fixed;
+  left: calc(10px + var(--safe-l));
+  top: calc(10px + var(--safe-t));
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+
+/* ---------- overlay ---------- */
+#overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(11, 22, 48, 0.55), rgba(5, 10, 22, 0.9));
+  z-index: 10;
+  overflow: auto;
+  touch-action: pan-y;
+  padding: 16px;
+}
+#overlay[hidden] { display: none; }
+.panel {
+  max-width: 560px;
+  width: 100%;
+  text-align: center;
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: rgba(14, 28, 58, 0.85);
+  border: 1px solid rgba(255, 201, 60, 0.35);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.panel h1 {
+  margin: 0 0 4px;
+  font-size: clamp(26px, 6vw, 42px);
+  color: var(--gold);
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 18px rgba(255, 201, 60, 0.4);
+}
+.sub { margin: 0 0 6px; color: #bcd0f0; }
+#ov-body { margin: 6px 0; color: #eaf2ff; }
+#status { margin: 6px 0 12px; font-size: 12px; color: rgba(188, 208, 240, 0.8); min-height: 1em; }
+.buttons { display: flex; gap: 10px; justify-content: center; }
+.buttons button {
+  font: bold 18px system-ui, sans-serif;
+  padding: 12px 30px;
+  border-radius: 12px;
+  border: none;
+  color: #1a1206;
+  background: var(--gold);
+  cursor: pointer;
+}
+.buttons button:disabled { opacity: 0.5; cursor: wait; }
+#btn-restart { background: #c8d6ee; }
+.options { margin: 14px 0 4px; display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; }
+.options label { font-size: 14px; cursor: pointer; }
+.options input { transform: scale(1.3); margin-right: 6px; }
+details { margin-top: 10px; text-align: left; font-size: 13px; color: #d4e0f5; }
+summary { cursor: pointer; text-align: center; color: var(--gold); }
+table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; }
+th, td { padding: 3px 4px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.credits { margin: 12px 0 0; font-size: 10px; color: rgba(188, 208, 240, 0.6); }
+
+#rotate-hint {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(8px + var(--safe-b));
+  text-align: center;
+  font-size: 12px;
+  color: var(--gold);
+  pointer-events: none;
+  z-index: 11;
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate-hint { display: block; }
+}

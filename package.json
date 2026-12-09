@@ -1,0 +1,11 @@
+{
+  "name": "deck-the-halls",
+  "version": "0.1.0",
+  "private": true,
+  "description": "First-person Christmas Eve sleigh flight game (three.js, static site).",
+  "type": "module",
+  "scripts": {
+    "serve": "python3 -m http.server 8000",
+    "fetch-osm": "node tools/fetch-osm.mjs"
+  }
+}
