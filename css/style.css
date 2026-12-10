@@ -192,7 +192,7 @@ html, body {
 .sub { margin: 0 0 6px; color: #bcd0f0; }
 #ov-body { margin: 6px 0; color: #eaf2ff; }
 #status { margin: 6px 0 12px; font-size: 12px; color: rgba(188, 208, 240, 0.8); min-height: 1em; }
-.buttons { display: flex; gap: 10px; justify-content: center; }
+.buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 .buttons button {
   font: bold 18px system-ui, sans-serif;
   padding: 12px 30px;
@@ -203,7 +203,8 @@ html, body {
   cursor: pointer;
 }
 .buttons button:disabled { opacity: 0.5; cursor: wait; }
-#btn-restart { background: #c8d6ee; }
+#btn-restart, #btn-free { background: #c8d6ee; }
+#btn-free { background: transparent; color: #c8d6ee; border: 1px solid rgba(200, 214, 238, 0.5); }
 .options { margin: 14px 0 4px; display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; }
 .options label { font-size: 14px; cursor: pointer; }
 .options input { transform: scale(1.3); margin-right: 6px; }

@@ -15,7 +15,8 @@ export const CONFIG = {
     presents: 50,
     maxTargets: 220,
     targetSpacing: 45, // minimum metres between chimneys that take deliveries
-    crashPenalty: 3, // presents lost in a crash
+    crashPenalty: 3, // presents lost in a crash (free flight)
+    crashTime: 8, // seconds of night lost in a crash (levels)
     fireCooldown: 0.35,
     spawn: { x: 0, y: 200, z: 1800, heading: 0 },
     boundary: 4500, // warn beyond this distance from the origin

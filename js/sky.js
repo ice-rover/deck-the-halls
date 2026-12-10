@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mulberry32 } from './util.js';
 
 const NIGHT = 0x0b1630;
+const DAWN = 0x6a6f9e; // grey-violet sky just before sunrise
 
 export function setupSky(scene) {
   scene.background = new THREE.Color(NIGHT);
@@ -45,9 +46,23 @@ export function setupSky(scene) {
   dome.add(stars, moon);
   scene.add(dome);
 
+  const night = new THREE.Color(NIGHT);
+  const dawn = new THREE.Color(DAWN);
+  const baseFog = scene.fog.density;
   return {
     update(camPos) {
       dome.position.copy(camPos);
+    },
+    // 0 = deep night, 1 = sunrise. The sky, fog and stars follow it.
+    setDawn(f) {
+      const e = f * f; // stays dark most of the night, brightens near the end
+      scene.background.copy(night).lerp(dawn, e);
+      scene.fog.color.copy(scene.background);
+      stars.material.opacity = 0.85 * (1 - e);
+    },
+    // Fog density; null restores the default.
+    setFog(density) {
+      scene.fog.density = density ?? baseFog;
     },
   };
 }
@@ -65,6 +80,7 @@ export class Snow {
     );
     this.points.frustumCulled = false;
     this.phase = Math.random() * 100;
+    this.fall = 1; // snowfall speed multiplier (heavier storms on later levels)
     scene.add(this.points);
   }
 
@@ -73,10 +89,10 @@ export class Snow {
     const a = this.geo.attributes.position.array;
     const s = this.size;
     const h = s / 2;
-    const wind = Math.sin(this.phase * 0.3) * 1.5;
+    const wind = Math.sin(this.phase * 0.3) * 1.5 * this.fall;
     for (let i = 0; i < a.length; i += 3) {
       a[i] += wind * dt;
-      a[i + 1] -= 2.2 * dt;
+      a[i + 1] -= 2.2 * this.fall * dt;
       // Wrap into a box centred on the camera.
       a[i] = camPos.x + ((((a[i] - camPos.x + h) % s) + s) % s) - h;
       a[i + 1] = camPos.y + ((((a[i + 1] - camPos.y + h) % s) + s) % s) - h;

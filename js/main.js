@@ -5,6 +5,7 @@ import { fetchOverpassAny, OSM_ATTRIBUTION } from './osm.js';
 import { Terrain, TERRAIN_ATTRIBUTION } from './terrain.js';
 import { buildCity } from './buildings.js';
 import { Targets } from './targets.js';
+import { planLevel, scoreClutter } from './levels.js';
 import { generateFallbackTown } from './fallback.js';
 import { Sleigh } from './flight.js';
 import { PresentSystem, Effects } from './presents.js';
@@ -21,7 +22,7 @@ const G = CONFIG.game;
 
 // ---------- settings ----------
 const SETTINGS_KEY = 'deck-the-halls.settings';
-const settings = { invertPitch: false, assist: true, best: 0 };
+const settings = { invertPitch: false, assist: true, best: 0, bestRun: 0, level: 1 };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
 } catch {}
@@ -108,6 +109,7 @@ async function loadWorld() {
   scene.add(city.group);
   targets = new Targets(city.records, { max: G.maxTargets, spacing: G.targetSpacing });
   scene.add(targets.group);
+  scoreClutter(targets, city.records);
   surfaceAt = (x, z) => Math.max(terrain.heightAt(x, z), city.roofAt(x, z));
   presents = new PresentSystem(scene, { onHit, onMiss, surfaceAt });
 
@@ -119,23 +121,27 @@ async function loadWorld() {
   $('#credits').textContent = `${b.fallback ? '' : `Map data ${OSM_ATTRIBUTION}. `}${TERRAIN_ATTRIBUTION}.`;
   status(worldSource);
   $('#btn-start').disabled = false;
-  $('#btn-start').textContent = 'Start';
 }
 
 // ---------- game state ----------
+// Two modes: 'levels' (Santa's missed presents, against the clock) and
+// 'free' (every chimney, no clock, the original game).
 const game = {
-  state: 'loading', // loading | menu | playing | paused | over
+  state: 'loading', // loading | menu | briefing | playing | paused | over
+  mode: 'levels',
+  level: 1, plan: null, timeLeft: 0, levelStartScore: 0,
   score: 0, presents: G.presents, delivered: 0, streak: 0, fired: 0,
-  cooldown: 0, time: 0, invuln: 0, endTimer: -1, crashLog: [],
+  cooldown: 0, time: 0, invuln: 0, endTimer: -1, endReason: '', crashLog: [],
 };
 const multiplier = () => Math.min(5, 1 + Math.floor(game.streak / 3));
 
-function newGame() {
+// Reset the round. `active` limits which chimneys are open (a level's list).
+function resetRound(active, presentsInSack) {
   Object.assign(game, {
-    state: 'playing', score: 0, presents: G.presents, delivered: 0, streak: 0, fired: 0,
-    cooldown: 0, invuln: 1, endTimer: -1, crashLog: [],
+    presents: presentsInSack, delivered: 0, streak: 0, fired: 0,
+    cooldown: 0, invuln: 1, endTimer: -1, endReason: '', lastWarn: 0, crashLog: [],
   });
-  targets.reset();
+  targets.reset(active);
   presents.clear();
   sleigh.reset(G.spawn);
   sleigh.assist = settings.assist;
@@ -143,10 +149,67 @@ function newGame() {
   touch.setAssist(sleigh.assist);
   hud.messages.length = 0;
   hud.measure();
-  hud.flash('Merry Christmas Eve! Lock a chimney and fire', { time: 3.5, color: '#ffc93c' });
+}
+
+function setWeather(spec) {
+  sky.setFog(spec ? spec.fog : null);
+  sky.setDawn(0);
+  snow.fall = spec ? spec.snow : 1;
+}
+
+// Show the level briefing; the clock starts when the player presses Go.
+function briefLevel(level, { freshRun = false } = {}) {
+  if (freshRun) game.score = 0;
+  game.mode = 'levels';
+  game.level = level;
+  game.levelStartScore = game.score;
+  game.plan = planLevel(level, targets, G.spawn);
+  const n = game.plan.targets.length;
+  game.timeLeft = game.plan.time;
+  resetRound(game.plan.targets, n + Math.max(3, Math.ceil(n / 2)));
+  setWeather(game.plan);
+  game.state = 'briefing';
+  const extra = level >= 5 ? ' Some are tucked between tall buildings, and the snow is getting heavier.' :
+    level >= 3 ? ' Watch out for taller buildings.' : '';
+  showOverlay({
+    title: `Level ${level}`,
+    sub: `Santa missed ${n} present${n === 1 ? '' : 's'}!`,
+    body: `Deliver them before sunrise: you have ${clockText(game.timeLeft)}. Follow the gold arrow to the next chimney.${extra} You have ${game.presents} presents in the sack.`,
+    primary: ['Go!', startPlaying],
+    secondary: ['Menu', showMenu],
+  });
+}
+
+function startPlaying() {
+  game.state = 'playing';
   showOverlay(null);
   requestImmersive();
+  if (game.mode === 'levels') {
+    hud.flash(`LEVEL ${game.level}: ${game.plan.targets.length} chimneys before sunrise`, { time: 3.5, color: '#ffc93c' });
+  } else {
+    hud.flash('Merry Christmas Eve! Lock a chimney and fire', { time: 3.5, color: '#ffc93c' });
+  }
 }
+
+function startFreeFlight() {
+  game.mode = 'free';
+  game.score = 0;
+  game.plan = null;
+  resetRound(null, G.presents);
+  setWeather(null);
+  startPlaying();
+}
+
+// Kept for the console and the smoke test: starts a fresh run at level 1.
+function newGame() {
+  briefLevel(1, { freshRun: true });
+  startPlaying();
+}
+
+const clockText = (s) => {
+  const t = Math.max(0, Math.ceil(s));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+};
 
 function onHit(target) {
   targets.setState(target, 'delivered');
@@ -163,7 +226,9 @@ function onHit(target) {
   effects.burst(target.pos, { color: 0xffd75e, count: 90 });
   effects.burst(target.pos, { color: 0x3dff8a, count: 40, speed: 5 });
   hud.flash(`DELIVERED +${pts}${extra}`, { color: '#3dff8a' });
-  hud.flash(target.label, { color: 'rgba(125,255,178,0.7)', size: 0.75 });
+  const left = targets.remaining;
+  if (game.mode === 'levels' && left > 0) hud.flash(`${left} to go`, { color: '#ffc93c', size: 0.75 });
+  else hud.flash(target.label, { color: 'rgba(125,255,178,0.7)', size: 0.75 });
 }
 
 function onMiss(p) {
@@ -196,10 +261,16 @@ function crash() {
   const hitBuilding = city.buildingAt(p.x, p.y, p.z);
   game.crashLog.push({ t: +game.time.toFixed(2), x: +p.x.toFixed(0), y: +p.y.toFixed(1), z: +p.z.toFixed(0), building: hitBuilding?.id || null });
   effects.burst(sleigh.pos, { color: 0xffffff, count: 120, speed: 14, life: 1.6, size: 2 });
-  const lost = Math.min(G.crashPenalty, game.presents);
-  game.presents -= lost;
   game.streak = 0;
-  hud.flash(`CRASH! −${lost} 🎁`, { color: '#ff5a4f', time: 2.5, size: 1.3 });
+  if (game.mode === 'levels') {
+    // Against the clock a crash costs time, not presents.
+    game.timeLeft = Math.max(0, game.timeLeft - G.crashTime);
+    hud.flash(`CRASH! −${G.crashTime} s`, { color: '#ff5a4f', time: 2.5, size: 1.3 });
+  } else {
+    const lost = Math.min(G.crashPenalty, game.presents);
+    game.presents -= lost;
+    hud.flash(`CRASH! −${lost} 🎁`, { color: '#ff5a4f', time: 2.5, size: 1.3 });
+  }
   const y = surfaceAt(sleigh.pos.x, sleigh.pos.z) + 150;
   sleigh.reset({ x: sleigh.pos.x, y, z: sleigh.pos.z, heading: sleigh.heading }, CONFIG.flight.startSpeed);
   input.setThrottle(CONFIG.flight.startThrottle);
@@ -233,8 +304,22 @@ function step(dt) {
     if (p.y < terrain.heightAt(p.x, p.z) + 1.5 || city.buildingAt(p.x, p.y, p.z)) crash();
   }
 
-  if (game.endTimer < 0 && ((game.presents <= 0 && presents.inFlight === 0) || targets.remaining === 0)) {
-    game.endTimer = 1.5;
+  if (game.mode === 'levels' && game.endTimer < 0) {
+    game.timeLeft = Math.max(0, game.timeLeft - dt);
+    sky.setDawn(1 - game.timeLeft / game.plan.time);
+    const t = Math.ceil(game.timeLeft);
+    if (t !== game.lastWarn && (t === 30 || t === 10)) {
+      game.lastWarn = t;
+      hud.flash(`${t} SECONDS TO SUNRISE!`, { color: '#ff5a4f', time: 2 });
+    }
+  }
+
+  if (game.endTimer < 0) {
+    const sackEmpty = game.presents <= 0 && presents.inFlight === 0;
+    if (targets.remaining === 0) game.endReason = 'done';
+    else if (game.mode === 'levels' && game.timeLeft <= 0) game.endReason = 'sunrise';
+    else if (sackEmpty) game.endReason = 'sack';
+    if (game.endReason) game.endTimer = game.endReason === 'sunrise' ? 0.6 : 1.5;
   }
   if (game.endTimer >= 0) {
     game.endTimer -= dt;
@@ -244,21 +329,69 @@ function step(dt) {
 
 function gameOver() {
   game.state = 'over';
+  if (game.mode === 'free') return freeFlightOver();
+  const L = game.level;
+  const n = game.plan.targets.length;
+  if (game.endReason === 'done') {
+    const secs = Math.ceil(game.timeLeft);
+    const bonus = secs * 20 + game.presents * 25;
+    game.score += bonus;
+    settings.level = Math.max(settings.level || 1, L + 1);
+    const newBest = game.score > (settings.bestRun || 0);
+    settings.bestRun = Math.max(settings.bestRun || 0, game.score);
+    saveSettings();
+    showOverlay({
+      title: `Level ${L} complete!`,
+      sub: `Score ${game.score}${newBest ? ' · new best!' : ` · best ${settings.bestRun}`}`,
+      body: `All ${n} presents delivered with ${clockText(game.timeLeft)} to spare. Bonus +${bonus} (${secs} s × 20, ${game.presents} spare presents × 25).`,
+      primary: [`Level ${L + 1}`, () => briefLevel(L + 1)],
+      secondary: ['Menu', showMenu],
+    });
+  } else {
+    settings.bestRun = Math.max(settings.bestRun || 0, game.score);
+    saveSettings();
+    showOverlay({
+      title: game.endReason === 'sunrise' ? 'The sun came up!' : 'The sack is empty',
+      sub: `Delivered ${game.delivered} of ${n} on level ${L}`,
+      body: game.endReason === 'sunrise'
+        ? 'Santa has to be home by sunrise. Try a shorter route, or more throttle between chimneys.'
+        : 'Only fire when the reticle turns red and locks on.',
+      primary: [`Try level ${L} again`, () => {
+        game.score = game.levelStartScore;
+        briefLevel(L);
+      }],
+      secondary: ['Menu', showMenu],
+    });
+  }
+}
+
+function freeFlightOver() {
   const best = Math.max(settings.best || 0, game.score);
   const newBest = game.score > (settings.best || 0);
   settings.best = best;
   saveSettings();
   const acc = game.fired ? Math.round((game.delivered / game.fired) * 100) : 0;
-  const allDone = targets.remaining === 0;
   showOverlay({
-    title: allDone ? 'Every chimney delivered!' : 'The sack is empty',
+    title: game.endReason === 'done' ? 'Every chimney delivered!' : 'The sack is empty',
     sub: `Score ${game.score}${newBest ? ' · new best!' : ` · best ${best}`}`,
-    body: `Delivered ${game.delivered} of ${targets.list.length} · accuracy ${acc}%`,
-    primary: 'Play again',
+    body: `Delivered ${game.delivered} of ${targets.activeCount} · accuracy ${acc}%`,
+    primary: ['Play again', startFreeFlight],
+    secondary: ['Menu', showMenu],
   });
 }
 
 // ---------- overlay / menus ----------
+// Buttons are [label, action]; #btn-start is always the primary one.
+const buttonActions = new Map();
+function setButton(sel, spec) {
+  const b = $(sel);
+  b.hidden = !spec;
+  if (spec) {
+    b.textContent = spec[0];
+    buttonActions.set(sel, spec[1]);
+  }
+}
+
 function showOverlay(opts) {
   const ov = $('#overlay');
   if (!opts) {
@@ -269,14 +402,43 @@ function showOverlay(opts) {
   $('#ov-title').textContent = opts.title;
   $('#ov-sub').textContent = opts.sub || '';
   $('#ov-body').textContent = opts.body || '';
-  $('#btn-start').textContent = opts.primary;
-  $('#btn-restart').hidden = !opts.restart;
+  setButton('#btn-start', opts.primary);
+  setButton('#btn-restart', opts.secondary);
+  setButton('#btn-free', opts.tertiary);
+}
+
+function showMenu() {
+  game.state = 'menu';
+  presents.clear();
+  setWeather(null);
+  const lvl = settings.level || 1;
+  const best = settings.bestRun ? `Best score ${settings.bestRun} · reached level ${lvl}` : 'Christmas Eve over Helsinki';
+  showOverlay({
+    title: 'Deck the Halls',
+    sub: best,
+    body: 'Santa missed some presents! Fly the sleigh over Helsinki and deliver them before sunrise. Each level has more chimneys, tighter streets and heavier snow.',
+    primary: lvl > 1 ? [`Continue: level ${lvl}`, () => briefLevel(lvl, { freshRun: true })] : ['Play level 1', () => briefLevel(1, { freshRun: true })],
+    secondary: lvl > 1 ? ['Start at level 1', () => briefLevel(1, { freshRun: true })] : null,
+    tertiary: ['Free flight', startFreeFlight],
+  });
 }
 
 function pause() {
   if (game.state !== 'playing') return;
   game.state = 'paused';
-  showOverlay({ title: 'Paused', sub: `Score ${game.score} · 🎁 ${game.presents}`, primary: 'Resume', restart: true });
+  const clock = game.mode === 'levels' ? ` · ☀ ${clockText(game.timeLeft)}` : '';
+  showOverlay({
+    title: 'Paused',
+    sub: `Score ${game.score} · 🎁 ${game.presents}${clock}`,
+    primary: ['Resume', resume],
+    secondary: [game.mode === 'levels' ? 'Restart level' : 'Restart', () => {
+      if (game.mode === 'levels') {
+        game.score = game.levelStartScore;
+        briefLevel(game.level);
+      } else startFreeFlight();
+    }],
+    tertiary: ['Menu', showMenu],
+  });
 }
 
 function resume() {
@@ -284,11 +446,9 @@ function resume() {
   showOverlay(null);
 }
 
-$('#btn-start').addEventListener('click', () => {
-  if (game.state === 'paused') resume();
-  else if (targets) newGame();
-});
-$('#btn-restart').addEventListener('click', () => newGame());
+for (const sel of ['#btn-start', '#btn-restart', '#btn-free']) {
+  $(sel).addEventListener('click', () => buttonActions.get(sel)?.());
+}
 
 const optInvert = $('#opt-invert');
 const optAssist = $('#opt-assist');
@@ -357,8 +517,10 @@ function frame(now) {
         score: game.score,
         presents: game.presents,
         delivered: game.delivered,
-        totalTargets: targets.list.length,
+        totalTargets: targets.activeCount,
         multiplier: multiplier(),
+        level: game.mode === 'levels' ? game.level : 0,
+        timeLeft: game.mode === 'levels' ? game.timeLeft : null,
       },
       game.state === 'playing' ? dt : 0,
     );
@@ -369,9 +531,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 loadWorld()
-  .then(() => {
-    game.state = 'menu';
-  })
+  .then(showMenu)
   .catch((e) => {
     console.error(e);
     status(`Could not build the world: ${e.message}`);
@@ -393,4 +553,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 
 // Debug handle for the console and automated smoke tests.
-window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame };
+window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, G.spawn) };

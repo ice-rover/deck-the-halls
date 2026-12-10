@@ -49,7 +49,10 @@ viewport and an emulated landscape iPhone, then:
 - locks and delivers a present, using Space on desktop and the FIRE button on the phone
 - banks with the keyboard and with a real touch drag on the stick
 - moves the throttle slider and toggles assist
-- crashes, pauses, resumes and empties the sack to end the round
+- starts level 1 from the menu and its briefing, and checks the sunrise clock runs
+- crashes (costs 8 s), pauses, resumes and empties the sack to end the round
+- lets the clock run out (sunrise), clears level 1 and checks level 2 has more chimneys
+- opens free flight from the menu
 - fails on any page error
 - blocks every request that leaves the local server, so the game must load from the folder alone
 - simulates a landscape notch on the phone and checks the HUD stays clear of the buttons
@@ -76,11 +79,27 @@ pulls up automatically near the ground or roofs, and widens the lock cone by 3°
 
 ## Gameplay
 
-- 50 presents, up to 220 chimneys (gold diamonds and floating beacons).
+**Levels: "Santa missed some presents"** (the main mode)
+
+- Each level lights up a few chimneys Santa missed. Deliver them all before the ☀ clock reaches 0:00 and the sun comes up.
+- Level 1 has 3 chimneys and about 2 minutes. Each level adds one chimney (up to 12), reaches farther from the start,
+  picks chimneys more boxed in by taller buildings, and thickens the fog and snow. The sky brightens toward dawn as the clock runs down.
+- The time limit comes from a nearest-neighbour route through the chimneys, so every level is beatable with room to spare.
+  The same level always picks the same chimneys, so friends can race the same night.
+- A crash costs 8 seconds. The sack holds a few spare presents; a drop with no lock wastes one.
+- Clearing a level adds a bonus: 20 points per second left and 25 per spare present. Progress and best score are kept in localStorage,
+  and the menu offers *Continue* from the highest level reached.
+- Tuning lives in `levelSpec()` in `js/levels.js`.
+
+**Free flight** (the original game)
+
+- 50 presents, up to 220 chimneys (gold diamonds and floating beacons), no clock. A crash costs 3 presents.
+- The round ends when the sack is empty or every chimney has its present.
+
+**Both modes**
+
 - Keep a chimney inside the reticle for 0.35 s to lock it (red brackets), then fire. Presents fly a guided arc into a locked chimney.
 - Firing with no lock drops the present, which counts as a miss. Every 3 deliveries in a row raise the multiplier, up to ×5.
-- A crash costs 3 presents and respawns you 150 m up.
-- The round ends when the sack is empty or every chimney has its present. The best score is kept in localStorage.
 
 ## World data
 
@@ -106,6 +125,7 @@ js/flight.js        sleigh flight model + steering assist
 js/input/           InputManager + keyboard / touch / gamepad sources
 js/hud.js           canvas HUD
 js/targets.js       chimney selection, beacons, reticle lock
+js/levels.js        level plans: which chimneys, time to sunrise, weather
 js/presents.js      present trajectories + particle effects
 js/buildings.js     OSM footprint extrusion, window textures, collision grid
 js/terrain.js       Terrarium heightfield + mesh

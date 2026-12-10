@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Browser smoke test: serves the folder, loads the game in headless Chromium
-// (desktop + phone landscape), plays a delivery, a crash and the touch stick,
+// (desktop + phone landscape), plays a level-1 delivery, a crash, sunrise, a level
+// clear and free flight, plus the touch stick,
 // and saves screenshots.
 // Usage: node tools/smoke-test.mjs [screenshot_dir]
 
@@ -53,10 +54,20 @@ async function run(name, ctxOpts, { touch }) {
     `loads with no outside network (${external.length} external requests${external.length ? `: ${external.slice(0, 3).join(', ')}` : ''})`);
   await page.screenshot({ path: join(shots, `${name}-1-menu.png`) });
 
+  // Menu → level 1 briefing → Go.
+  await page.click('#btn-start');
+  const brief = await page.evaluate(() => ({
+    state: __deck.game.state, title: document.querySelector('#ov-title').textContent,
+    open: __deck.targets.remaining, time: __deck.game.timeLeft, sack: __deck.game.presents,
+  }));
+  ok(brief.state === 'briefing' && brief.title === 'Level 1' && brief.open === 3 && brief.time >= 60 && brief.sack > 3,
+    `level 1 briefing: ${brief.open} chimneys, ${brief.time} s to sunrise, ${brief.sack} presents`);
+  await page.screenshot({ path: join(shots, `${name}-1b-briefing.png`) });
   await page.click('#btn-start');
   await page.waitForTimeout(2500);
-  const st = await page.evaluate(() => ({ state: __deck.game.state, y: __deck.sleigh.pos.y, z: __deck.sleigh.pos.z, speed: __deck.sleigh.speed }));
-  ok(st.state === 'playing' && st.z < 1800, `flying after start (alt ${st.y.toFixed(0)} m, ${(st.speed * 3.6).toFixed(0)} km/h)`);
+  const st = await page.evaluate(() => ({ state: __deck.game.state, y: __deck.sleigh.pos.y, z: __deck.sleigh.pos.z, speed: __deck.sleigh.speed, t: __deck.game.timeLeft, t0: __deck.game.plan.time }));
+  ok(st.state === 'playing' && st.z < 1800, `flying after Go (alt ${st.y.toFixed(0)} m, ${(st.speed * 3.6).toFixed(0)} km/h)`);
+  ok(st.t < st.t0, `sunrise clock runs (${st.t.toFixed(1)} of ${st.t0} s left)`);
   await page.screenshot({ path: join(shots, `${name}-2-flying.png`) });
 
   if (touch) {
@@ -118,10 +129,11 @@ async function run(name, ctxOpts, { touch }) {
   // Climb away so the sleigh doesn't fly into the roof it just aimed at.
   await page.evaluate(() => __deck.sleigh.reset({ x: 0, y: 300, z: 0, heading: 0 }));
   const g = await page.evaluate(() => ({
+    sack: __deck.game.plan.targets.length + 3,
     d: __deck.game.delivered, p: __deck.game.presents, s: __deck.game.score,
     marked: __deck.targets.list.filter((t) => t.state === 'delivered').length,
   }));
-  ok(g.d === 1 && g.p === 49 && g.s >= 100 && g.marked === 1, `present delivered via ${touch ? 'FIRE button' : 'Space'} (score ${g.s}, presents ${g.p})`);
+  ok(g.d === 1 && g.p === g.sack - 1 && g.s >= 100 && g.marked === 1, `present delivered via ${touch ? 'FIRE button' : 'Space'} (score ${g.s}, presents ${g.p})`);
   await page.screenshot({ path: join(shots, `${name}-5-delivered.png`) });
 
   // Steering input.
@@ -165,7 +177,7 @@ async function run(name, ctxOpts, { touch }) {
   }
 
   // Crash into the ground.
-  const before = await page.evaluate(() => ({ p: __deck.game.presents, n: __deck.game.crashLog.length }));
+  const before = await page.evaluate(() => ({ p: __deck.game.presents, n: __deck.game.crashLog.length, t: __deck.game.timeLeft }));
   await page.evaluate(() => {
     const s = __deck.sleigh;
     s.assist = false;
@@ -174,8 +186,9 @@ async function run(name, ctxOpts, { touch }) {
     __deck.game.invuln = 0;
   });
   await until(page, (n) => __deck.game.crashLog.length > n, before.n);
-  const cr = await page.evaluate(() => ({ p: __deck.game.presents, y: __deck.sleigh.pos.y, n: __deck.game.crashLog.length }));
-  ok(cr.n === before.n + 1 && cr.p === before.p - 3 && cr.y > 100, `crash costs 3 presents and respawns high (presents ${before.p}→${cr.p}, alt ${cr.y.toFixed(0)})`);
+  const cr = await page.evaluate(() => ({ p: __deck.game.presents, y: __deck.sleigh.pos.y, n: __deck.game.crashLog.length, t: __deck.game.timeLeft }));
+  ok(cr.n === before.n + 1 && cr.p === before.p && before.t - cr.t >= 8 && cr.y > 100,
+    `crash costs 8 s of night and respawns high (clock ${before.t.toFixed(0)}→${cr.t.toFixed(0)} s, alt ${cr.y.toFixed(0)})`);
 
   // Pause / resume.
   if (touch) await page.tap('#btn-pause');
@@ -198,6 +211,35 @@ async function run(name, ctxOpts, { touch }) {
   await page.waitForFunction(() => __deck.game.state === 'over', null, { timeout: 25000 }).catch(() => {});
   ok(await page.evaluate(() => __deck.game.state === 'over'), 'empty sack ends the round');
   await page.screenshot({ path: join(shots, `${name}-8-gameover.png`) });
+
+  // Retry → sunrise ends the level.
+  await page.click('#btn-start'); // "Try level 1 again"
+  await page.click('#btn-start'); // Go
+  await page.evaluate(() => (__deck.game.timeLeft = 0.3, __deck.game.invuln = 30));
+  await until(page, () => __deck.game.state === 'over', null, 15000);
+  const sun = await page.evaluate(() => document.querySelector('#ov-title').textContent);
+  ok(sun === 'The sun came up!', `the clock running out ends the level ("${sun}")`);
+
+  // Retry → deliver every chimney by hand → level complete → level 2.
+  await page.click('#btn-start');
+  await page.click('#btn-start');
+  await page.evaluate(() => {
+    for (const t of __deck.targets.list) if (t.state === 'open') __deck.targets.setState(t, 'delivered');
+    __deck.game.invuln = 30;
+  });
+  await until(page, () => __deck.game.state === 'over', null, 15000);
+  const done = await page.evaluate(() => ({ title: document.querySelector('#ov-title').textContent, next: document.querySelector('#btn-start').textContent, score: __deck.game.score }));
+  ok(done.title === 'Level 1 complete!' && done.next === 'Level 2' && done.score > 0, `clearing every chimney completes the level (score ${done.score} with time bonus)`);
+  await page.screenshot({ path: join(shots, `${name}-9-level-complete.png`) });
+  await page.click('#btn-start');
+  const l2 = await page.evaluate(() => ({ title: document.querySelector('#ov-title').textContent, open: __deck.targets.remaining }));
+  ok(l2.title === 'Level 2' && l2.open === 4, `level 2 has more chimneys (${l2.open})`);
+
+  // Menu → Free flight opens every chimney with no clock.
+  await page.click('#btn-restart'); // Menu
+  await page.click('#btn-free');
+  const free = await page.evaluate(() => ({ state: __deck.game.state, mode: __deck.game.mode, open: __deck.targets.remaining, all: __deck.targets.list.length, p: __deck.game.presents }));
+  ok(free.state === 'playing' && free.mode === 'free' && free.open === free.all && free.p === 50, `free flight opens all ${free.open} chimneys with 50 presents`);
 
   ok(errors.length === 0, `no page errors${errors.length ? `:\n      ${errors.join('\n      ')}` : ''}`);
   await ctx.close();
@@ -226,6 +268,7 @@ async function runOffline() {
   const info = await page.evaluate(() => ({ src: __deck.worldSource, online: navigator.onLine, sw: !!navigator.serviceWorker.controller, note: document.querySelector('#offline').textContent }));
   ok(loaded && !info.online && info.sw && /snapshot/.test(info.src) && /25 terrain tiles/.test(info.src),
     `reloads with network off in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${info.src}`);
+  await page.tap('#btn-start');
   await page.tap('#btn-start');
   ok(await until(page, () => __deck.game.state === 'playing' && __deck.sleigh.pos.z < 1790), 'plays offline');
   await until(page, () => /offline/.test(document.querySelector('#offline').textContent), null, 5000);

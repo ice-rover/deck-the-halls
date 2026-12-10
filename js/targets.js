@@ -14,6 +14,7 @@ const STATE_COLORS = {
   open: new THREE.Color(0xffc93c),
   pending: new THREE.Color(0xffffff),
   delivered: new THREE.Color(0x3dff8a),
+  off: new THREE.Color(0x000000), // not on this level's list (beacon hidden)
 };
 
 function interiorPoint(rec, rng) {
@@ -68,8 +69,14 @@ export class Targets {
     this.#buildMeshes();
   }
 
+  // Chimneys still waiting for a present on this round.
   get remaining() {
-    return this.list.filter((t) => t.state !== 'delivered').length;
+    return this.list.filter((t) => t.state === 'open' || t.state === 'pending').length;
+  }
+
+  // Chimneys in play this round (all of them in free flight).
+  get activeCount() {
+    return this.list.filter((t) => t.state !== 'off').length;
   }
 
   #buildMeshes() {
@@ -106,8 +113,10 @@ export class Targets {
     this.beacons.instanceColor.needsUpdate = true;
   }
 
-  reset() {
-    for (const t of this.list) this.setState(t, 'open');
+  // Open every chimney, or only those in `active` (a level's list).
+  reset(active = null) {
+    const on = active ? new Set(active) : null;
+    for (const t of this.list) this.setState(t, !on || on.has(t) ? 'open' : 'off');
     this.lock = { target: null, candidate: null, progress: 0, locked: false };
   }
 
@@ -118,7 +127,7 @@ export class Targets {
     q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, time * 1.5);
     for (const t of this.list) {
       const d = camPos.distanceTo(t.pos);
-      const k = t.state === 'delivered' ? 0.7 : clamp(d / 120, 1, 7);
+      const k = t.state === 'off' ? 0 : t.state === 'delivered' ? 0.7 : clamp(d / 120, 1, 7);
       pos.set(t.pos.x, t.pos.y + 3 + k * 1.2 + Math.sin(time * 2 + t.index) * 0.4, t.pos.z);
       s.setScalar(k);
       m.compose(pos, q, s);

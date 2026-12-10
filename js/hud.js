@@ -167,7 +167,7 @@ export class Hud {
     ctx.lineWidth = 1.5;
     const near = [];
     for (const t of targets.list) {
-      if (t.state === 'delivered' || t === lock.target) continue;
+      if (t.state === 'delivered' || t.state === 'off' || t === lock.target) continue;
       const d = t.pos.distanceTo(pos);
       if (d <= MARKER_RANGE) near.push([d, t]);
     }
@@ -292,10 +292,22 @@ export class Hud {
 
     ctx.textAlign = 'right';
     ctx.fillStyle = HUD;
-    ctx.fillText(`DELIVERED ${s.delivered}/${s.totalTargets}`, right, top + 10 * k);
+    ctx.fillText(`${s.level ? `LVL ${s.level} · ` : ''}DELIVERED ${s.delivered}/${s.totalTargets}`, right, top + 10 * k);
+    let row = top + 28 * k;
+    if (s.timeLeft != null) {
+      // Countdown to sunrise; turns red and pulses in the last 15 seconds.
+      const t = Math.max(0, Math.ceil(s.timeLeft));
+      const urgent = s.timeLeft < 15;
+      const pulse = urgent && Math.floor(performance.now() / 250) % 2 === 0;
+      ctx.font = `bold ${Math.round(20 * k)}px ui-monospace, Menlo, Consolas, monospace`;
+      ctx.fillStyle = urgent ? (pulse ? WARN : '#ffb0a8') : GOLD;
+      ctx.fillText(`☀ ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`, right, row + 4 * k);
+      ctx.font = `${Math.round(13 * k)}px ui-monospace, Menlo, Consolas, monospace`;
+      row += 26 * k;
+    }
     if (s.multiplier > 1) {
       ctx.fillStyle = GOLD;
-      ctx.fillText(`STREAK ×${s.multiplier}`, right, top + 28 * k);
+      ctx.fillText(`STREAK ×${s.multiplier}`, right, row);
     }
 
     // Mode and warnings above the reticle.
