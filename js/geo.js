@@ -1,13 +1,20 @@
-// Local tangent-plane projection around the starter town.
+// Local tangent-plane projection around the current town.
 // World axes (three.js): +x = east, +y = up, -z = north. Units are metres.
 
-export const ORIGIN = { lat: 60.1699, lon: 24.9384, name: 'Helsinki centre' };
-
 const RAD = Math.PI / 180;
-const PHI = ORIGIN.lat * RAD;
 
-export const M_PER_DEG_LAT = 111132.92 - 559.82 * Math.cos(2 * PHI) + 1.175 * Math.cos(4 * PHI);
-export const M_PER_DEG_LON = 111412.84 * Math.cos(PHI) - 93.5 * Math.cos(3 * PHI);
+// Mutable: setOrigin() moves the whole world to another town.
+export const ORIGIN = { lat: 60.1699, lon: 24.9384, name: 'Helsinki centre' };
+export let M_PER_DEG_LAT = 0;
+export let M_PER_DEG_LON = 0;
+
+export function setOrigin({ lat, lon, name = '' }) {
+  Object.assign(ORIGIN, { lat, lon, name });
+  const phi = lat * RAD;
+  M_PER_DEG_LAT = 111132.92 - 559.82 * Math.cos(2 * phi) + 1.175 * Math.cos(4 * phi);
+  M_PER_DEG_LON = 111412.84 * Math.cos(phi) - 93.5 * Math.cos(3 * phi);
+}
+setOrigin(ORIGIN);
 
 export function toLocal(lat, lon) {
   return {

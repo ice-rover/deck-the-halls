@@ -21,8 +21,8 @@ Fullscreen and orientation lock need HTTPS on most phones, but the game plays wi
 Everything the game needs is in this folder, so it makes no network requests:
 
 - three.js r170 in `vendor/three/` (MIT licence included)
-- the OSM building snapshot in `data/helsinki.json`
-- the 25 terrain tiles in `data/terrain/`
+- for each town (Helsinki, Bergen, Innsbruck): the OSM building snapshot in `data/<town>/buildings.json`
+  and its 25 terrain tiles in `data/<town>/terrain/` (about 11 MB in all)
 
 On the web (GitHub Pages or any HTTPS host), `sw.js` precaches every file on the first visit.
 After that, the game loads with no connection. On a phone, *Add to Home Screen* installs it as a
@@ -53,6 +53,8 @@ viewport and an emulated landscape iPhone, then:
 - crashes (costs 8 s), pauses, resumes and empties the sack to end the round
 - lets the clock run out (sunrise), clears level 1 and checks level 2 has more chimneys
 - opens free flight from the menu
+- (desktop) unlocks Innsbruck, picks it and Pilot on the menu, checks it loads from the folder, that Pilot's clock is
+  tighter than Kid's, and that Pilot starts in manual
 - fails on any page error
 - blocks every request that leaves the local server, so the game must load from the folder alone
 - simulates a landscape notch on the phone and checks the HUD stays clear of the buttons
@@ -82,14 +84,24 @@ pulls up automatically near the ground or roofs, and widens the lock cone by 3°
 **Levels: "Santa missed some presents"** (the main mode)
 
 - Each level lights up a few chimneys Santa missed. Deliver them all before the ☀ clock reaches 0:00 and the sun comes up.
-- Level 1 has 3 chimneys and about 2 minutes. Each level adds one chimney (up to 12), reaches farther from the start,
-  picks chimneys more boxed in by taller buildings, and thickens the fog and snow. The sky brightens toward dawn as the clock runs down.
-- The time limit comes from a nearest-neighbour route through the chimneys, so every level is beatable with room to spare.
+- Every three levels the sleigh flies to a steeper town: **Helsinki** (levels 1–3, flat), **Bergen** (4–6, hills and a fjord),
+  then **Innsbruck** (7 and up, an Alpine valley under 2,300 m peaks). Towns are defined in `js/locations.js`.
+- Level 1 has 3 chimneys and about 2½ minutes. Each level adds one chimney (up to 12). Within a town, levels spread wider and pick
+  chimneys more boxed in by taller buildings or rising ground, and the snow thickens. The sky brightens toward dawn as the clock runs down.
+- The time limit comes from a nearest-neighbour route through the chimneys, plus time for climbs, so every level is beatable.
   The same level always picks the same chimneys, so friends can race the same night.
-- A crash costs 8 seconds. The sack holds a few spare presents; a drop with no lock wastes one.
-- Clearing a level adds a bonus: 20 points per second left and 25 per spare present. Progress and best score are kept in localStorage,
-  and the menu offers *Continue* from the highest level reached.
-- Tuning lives in `levelSpec()` in `js/levels.js`.
+- Reaching a town unlocks it on the menu, so you can jump straight there. Progress and best scores are kept in localStorage.
+- Clearing a level adds a bonus: 20 points per second left and 25 per spare present.
+
+| | Kid | Pilot |
+|---|---|---|
+| Clock | generous (1.9× to 1.35× the estimate) | tight (1.15× to 0.9×) |
+| Lock-on cone | 7° (+3° with assist), 0.35 s | 4.5° (+1°), 0.5 s |
+| Spare presents | half the chimneys, at least 3 | 2 |
+| Crash | −8 s | −15 s |
+| Start | assist as set | manual |
+
+Tuning lives in `levelSpec()` in `js/levels.js` and `DIFFICULTY` in `js/main.js`.
 
 **Free flight** (the original game)
 
@@ -103,16 +115,19 @@ pulls up automatically near the ground or roofs, and widens the lock cone by 3°
 
 ## World data
 
+Each town in `js/locations.js` has an origin, a building radius, a terrain size, a start point and a fog density
+(mountain towns use thinner fog so the peaks show).
+
 - **Buildings:** OpenStreetMap, loaded in this order:
-  1. `data/helsinki.json`, a baked snapshot (committed; ~2,800 buildings within 1.4 km). Rebuild it with
-     `node tools/snapshot-browser.mjs [radius_m]`, which fetches through headless Chromium, or `node tools/fetch-osm.mjs [radius_m]`
-     (set `OVERPASS_URL=…` to pick a server)
+  1. `data/<town>/buildings.json`, a baked snapshot (committed). Rebuild with `node tools/snapshot-browser.mjs <town|all>`,
+     which runs the Overpass query in headless Chromium (overpass-api.de has refused Node's fetch)
   2. live Overpass API (`js/osm.js`, `OVERPASS_URLS`)
   3. a procedural stand-in town (`js/fallback.js`), so the game always plays
-- **Terrain:** AWS Terrain Tiles (Terrarium PNGs, zoom 13, 5×5 tiles), baked into `data/terrain/`
-  by `node tools/fetch-terrain.mjs`. The game falls back to the live tile server for any tile missing locally.
-  The sea is clamped to 0 m.
-- Origin and projection: `js/geo.js` (local metres, +x east, −z north).
+- **Terrain:** AWS Terrain Tiles (Terrarium PNGs, zoom 13, 5×5 tiles), baked into `data/<town>/terrain/`
+  by `node tools/fetch-terrain.mjs <town|all>`. The game falls back to the live tile server for any tile missing locally.
+  The sea is clamped to 0 m. Collisions follow the drawn terrain mesh. Steep slopes are drawn as rock. Inland towns ease the
+  terrain down to a snowfield at the map edge, so peaks don't end in cliffs.
+- Projection: `js/geo.js` (local metres around the town's origin, +x east, −z north; `setOrigin()` moves it).
 
 ## Code map
 
@@ -126,6 +141,7 @@ js/input/           InputManager + keyboard / touch / gamepad sources
 js/hud.js           canvas HUD
 js/targets.js       chimney selection, beacons, reticle lock
 js/levels.js        level plans: which chimneys, time to sunrise, weather
+js/locations.js     the towns, in level order
 js/presents.js      present trajectories + particle effects
 js/buildings.js     OSM footprint extrusion, window textures, collision grid
 js/terrain.js       Terrarium heightfield + mesh
@@ -133,9 +149,8 @@ js/osm.js           Overpass query/parse (shared with tools/)
 js/sky.js           night sky, moon, stars, snow
 js/sleigh.js        placeholder sleigh rim + reindeer (swap for real models)
 js/fallback.js      procedural town
-tools/fetch-osm.mjs bake the OSM snapshot (Node)
-tools/snapshot-browser.mjs  bake it through headless Chromium (use this if Overpass refuses Node)
-tools/fetch-terrain.mjs     bake the terrain tiles
+tools/snapshot-browser.mjs  bake a town's OSM snapshot through headless Chromium
+tools/fetch-terrain.mjs     bake a town's terrain tiles
 tools/build-sw.mjs  write the service worker's precache list + version
 tools/make-icons.mjs render the app icons
 tools/smoke-test.mjs browser test (npm test)

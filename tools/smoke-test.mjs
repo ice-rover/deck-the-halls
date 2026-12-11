@@ -60,7 +60,7 @@ async function run(name, ctxOpts, { touch }) {
     state: __deck.game.state, title: document.querySelector('#ov-title').textContent,
     open: __deck.targets.remaining, time: __deck.game.timeLeft, sack: __deck.game.presents,
   }));
-  ok(brief.state === 'briefing' && brief.title === 'Level 1' && brief.open === 3 && brief.time >= 60 && brief.sack > 3,
+  ok(brief.state === 'briefing' && /Helsinki/.test(brief.title) && brief.open === 3 && brief.time >= 60 && brief.sack > 3,
     `level 1 briefing: ${brief.open} chimneys, ${brief.time} s to sunrise, ${brief.sack} presents`);
   await page.screenshot({ path: join(shots, `${name}-1b-briefing.png`) });
   await page.click('#btn-start');
@@ -240,6 +240,39 @@ async function run(name, ctxOpts, { touch }) {
   await page.click('#btn-free');
   const free = await page.evaluate(() => ({ state: __deck.game.state, mode: __deck.game.mode, open: __deck.targets.remaining, all: __deck.targets.list.length, p: __deck.game.presents }));
   ok(free.state === 'playing' && free.mode === 'free' && free.open === free.all && free.p === 50, `free flight opens all ${free.open} chimneys with 50 presents`);
+
+  if (!touch) {
+    // Reaching level 7 unlocks Innsbruck: pick it on the menu, switch to Pilot, play.
+    await page.keyboard.press('Escape');
+    await until(page, () => __deck.game.state === 'paused');
+    await page.click('#btn-free'); // Menu
+    await page.evaluate(() => { __deck.settings.level = 7; __deck.showMenu(); });
+    const towns = await page.evaluate(() => [...document.querySelectorAll('#towns button')].map((b) => `${b.dataset.town}:${b.disabled ? 'locked' : 'open'}`).join(' '));
+    ok(towns === 'helsinki:open bergen:open innsbruck:open', `menu lists unlocked towns (${towns})`);
+    await page.click('#towns button[data-town="innsbruck"]');
+    await page.click('.difficulty label:last-child');
+    const label = await page.textContent('#btn-start');
+    ok(label === 'Play level 7', `Innsbruck offers level 7 ("${label}")`);
+    await page.click('#btn-start');
+    ok(await until(page, () => __deck.game.state === 'briefing' && /Innsbruck/.test(__deck.worldSource), null, 60000), 'flies to Innsbruck');
+    const inn = await page.evaluate(() => {
+      const pilotTime = __deck.game.plan.time;
+      __deck.settings.difficulty = 'kid';
+      const kidTime = __deck.planLevel(7).time;
+      __deck.settings.difficulty = 'pilot';
+      return { src: __deck.worldSource, title: document.querySelector('#ov-title').textContent, pilotTime, kidTime, y: __deck.world.spawn.y, sack: __deck.game.presents, n: __deck.targets.remaining };
+    });
+    ok(/snapshot/.test(inn.src) && /25 terrain tiles/.test(inn.src) && !/remote/.test(inn.src) && external.length === 0, `Innsbruck loads from the folder: ${inn.src}`);
+    ok(/Innsbruck, Austria/.test(inn.title) && inn.y > 700, `Innsbruck briefing, spawn ${inn.y.toFixed(0)} m above sea level`);
+    ok(inn.pilotTime < inn.kidTime * 0.8 && inn.sack === inn.n + 2, `Pilot: ${inn.pilotTime} s vs Kid ${inn.kidTime} s, ${inn.sack} presents for ${inn.n} chimneys`);
+    await page.screenshot({ path: join(shots, `${name}-10-innsbruck-briefing.png`) });
+    await page.click('#btn-start');
+    await page.waitForTimeout(2000);
+    const fl = await page.evaluate(() => ({ state: __deck.game.state, assist: __deck.sleigh.assist, agl: __deck.sleigh.pos.y - 0, crashes: __deck.game.crashLog.length }));
+    ok(fl.state === 'playing' && !fl.assist && fl.crashes === 0, `Pilot starts in manual and flies in the valley without crashing`);
+    await page.screenshot({ path: join(shots, `${name}-11-innsbruck.png`) });
+    await page.evaluate(() => { __deck.settings.difficulty = 'kid'; __deck.settings.level = 1; __deck.settings.town = 'helsinki'; });
+  }
 
   ok(errors.length === 0, `no page errors${errors.length ? `:\n      ${errors.join('\n      ')}` : ''}`);
   await ctx.close();

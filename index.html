@@ -38,6 +38,7 @@
       <h1 id="ov-title">Deck the Halls</h1>
       <p id="ov-sub" class="sub">Christmas Eve over Helsinki</p>
       <p id="ov-body"></p>
+      <div id="towns" hidden></div>
       <p id="status">Loading…</p>
       <div class="buttons">
         <button id="btn-start" type="button" disabled>Loading…</button>
@@ -45,12 +46,17 @@
         <button id="btn-free" type="button" hidden>Free flight</button>
       </div>
       <div class="options">
+        <span class="difficulty" role="radiogroup" aria-label="Difficulty">
+          <label title="Generous clock, wide lock-on"><input type="radio" name="difficulty" value="kid" checked> Kid</label>
+          <label title="Tight clock, narrow lock-on, starts in manual"><input type="radio" name="difficulty" value="pilot"> Pilot</label>
+        </span>
         <label><input type="checkbox" id="opt-assist" checked> Steering assist</label>
         <label><input type="checkbox" id="opt-invert"> Invert pitch</label>
       </div>
       <details>
         <summary>How to fly</summary>
-        <p>Each level, Santa has missed a few chimneys. Follow the gold arrow, deliver every present before the ☀ clock reaches 0:00 and the sun comes up. A crash costs 8 seconds.</p>
+        <p>Each level, Santa has missed a few chimneys. Follow the gold arrow, deliver every present before the ☀ clock reaches 0:00 and the sun comes up. Every three levels you fly to a new town: Helsinki, then Bergen, then Innsbruck in the Alps.</p>
+        <p><b>Kid</b>: a generous clock, a wide lock-on and a crash costs 8 s. <b>Pilot</b>: a tight clock, a narrow lock-on, fewer spare presents, you start in manual and a crash costs 15 s.</p>
         <p>Fly over a chimney's gold marker until the reticle locks (red brackets), then <b>fire</b> to send a present. Keep a streak for a bigger multiplier.</p>
         <table>
           <tr><th></th><th>Touch</th><th>Keyboard</th><th>Gamepad</th></tr>

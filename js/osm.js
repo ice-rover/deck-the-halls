@@ -1,5 +1,5 @@
-// OpenStreetMap building loading. Pure JS (no three.js) so tools/fetch-osm.mjs
-// can reuse it under Node to bake a snapshot into data/.
+// OpenStreetMap building loading. Pure JS (no three.js) so tools/snapshot-browser.mjs
+// can reuse it in a page to bake a snapshot into data/.
 
 import { toLocal } from './geo.js';
 
@@ -120,7 +120,7 @@ export async function fetchOverpass(bbox, { signal, url = OVERPASS_URL } = {}) {
   return parseOverpass(json);
 }
 
-// The data/helsinki.json format read by main.js.
+// The data/<town>/buildings.json format read by main.js.
 export function makeSnapshot(buildings, { origin, radius, source }) {
   return {
     version: 1,

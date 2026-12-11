@@ -204,6 +204,21 @@ html, body {
 }
 .buttons button:disabled { opacity: 0.5; cursor: wait; }
 #btn-restart, #btn-free { background: #c8d6ee; }
+#towns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin: 4px 0 14px; }
+#towns[hidden] { display: none; }
+#towns button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  min-width: 110px; padding: 8px 14px; border-radius: 10px; cursor: pointer;
+  font: 15px system-ui, sans-serif; color: #e8eefa;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(200, 214, 238, 0.35);
+}
+#towns button small { font-size: 11px; color: rgba(200, 214, 238, 0.75); }
+#towns button.selected { border-color: var(--gold); background: rgba(255, 201, 60, 0.16); box-shadow: 0 0 0 1px var(--gold); }
+#towns button:disabled { opacity: 0.45; cursor: default; }
+.difficulty { display: inline-flex; border: 1px solid rgba(200, 214, 238, 0.4); border-radius: 8px; overflow: hidden; }
+.difficulty label { padding: 4px 12px; }
+.difficulty label:has(input:checked) { background: var(--gold); color: #1a1206; font-weight: bold; }
+.difficulty input { position: absolute; opacity: 0; pointer-events: none; }
 #btn-free { background: transparent; color: #c8d6ee; border: 1px solid rgba(200, 214, 238, 0.5); }
 .options { margin: 14px 0 4px; display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; }
 .options label { font-size: 14px; cursor: pointer; }

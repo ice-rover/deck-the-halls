@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
-import { bboxAround } from './geo.js';
+import { CONFIG, DEG } from './config.js';
+import { bboxAround, setOrigin } from './geo.js';
+import { LOCATIONS, locationForLevel, locationById, firstLevelOf, dataDir } from './locations.js';
 import { fetchOverpassAny, OSM_ATTRIBUTION } from './osm.js';
 import { Terrain, TERRAIN_ATTRIBUTION } from './terrain.js';
 import { buildCity } from './buildings.js';
@@ -22,7 +23,7 @@ const G = CONFIG.game;
 
 // ---------- settings ----------
 const SETTINGS_KEY = 'deck-the-halls.settings';
-const settings = { invertPitch: false, assist: true, best: 0, bestRun: 0, level: 1 };
+const settings = { invertPitch: false, assist: true, best: 0, bestRun: 0, bestRunPilot: 0, level: 1, town: 'helsinki', difficulty: 'kid' };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
 } catch {}
@@ -51,7 +52,6 @@ const touch = input.addSource(new TouchSource($('#touch-controls')));
 input.addSource(new GamepadSource());
 
 const sleigh = new Sleigh(CONFIG.flight);
-sleigh.reset(G.spawn);
 
 function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -66,16 +66,20 @@ for (const ev of ['orientationchange', 'fullscreenchange']) {
 }
 
 // ---------- world ----------
-let terrain, city, targets, presents, surfaceAt;
+// One town is loaded at a time; switching levels between towns rebuilds it.
+let terrain, city, targets, terrainMesh, presents;
+let world = null; // { loc, spawn, boundary }
 let worldSource = '';
+let loading = null;
+const surfaceAt = (x, z) => Math.max(terrain.heightAt(x, z), city.roofAt(x, z));
 
 function status(text) {
   $('#status').textContent = text;
 }
 
-async function loadBuildings() {
+async function loadBuildings(loc) {
   try {
-    const r = await fetch(CONFIG.snapshotUrl, { cache: 'no-cache' });
+    const r = await fetch(`${dataDir(loc)}/buildings.json`, { cache: 'no-cache' });
     if (r.ok) {
       const s = await r.json();
       if (s.buildings?.length) return { list: s.buildings, source: `OpenStreetMap snapshot ${String(s.generated).slice(0, 10)}` };
@@ -83,9 +87,9 @@ async function loadBuildings() {
   } catch (e) {
     console.warn('snapshot unavailable', e);
   }
-  status('Fetching buildings from OpenStreetMap…');
+  status(`Fetching ${loc.name} buildings from OpenStreetMap…`);
   try {
-    const list = await fetchOverpassAny(bboxAround(CONFIG.buildingRadius), {
+    const list = await fetchOverpassAny(bboxAround(loc.radius), {
       onError: (url, e) => console.warn(`Overpass ${url}: ${e.message}`),
     });
     if (list.length) return { list, source: 'OpenStreetMap (live Overpass)' };
@@ -95,32 +99,76 @@ async function loadBuildings() {
   return { list: generateFallbackTown(), source: 'Stand-in town (OpenStreetMap unavailable)', fallback: true };
 }
 
-async function loadWorld() {
-  status('Loading terrain and buildings…');
-  terrain = new Terrain();
-  const [, b] = await Promise.all([
-    terrain.load(CONFIG.terrain).catch((e) => console.warn('terrain failed', e)),
-    loadBuildings(),
-  ]);
-  status('Building the town…');
-  await new Promise((r) => setTimeout(r, 30)); // let the status paint
-  scene.add(terrain.buildMesh(CONFIG.terrain));
-  city = buildCity(b.list, terrain);
-  scene.add(city.group);
-  targets = new Targets(city.records, { max: G.maxTargets, spacing: G.targetSpacing });
-  scene.add(targets.group);
-  scoreClutter(targets, city.records);
-  surfaceAt = (x, z) => Math.max(terrain.heightAt(x, z), city.roofAt(x, z));
-  presents = new PresentSystem(scene, { onHit, onMiss, surfaceAt });
+function disposeTree(obj) {
+  if (!obj) return;
+  scene.remove(obj);
+  obj.traverse((o) => {
+    o.geometry?.dispose();
+    for (const m of [o.material].flat()) {
+      if (!m) continue;
+      for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+      m.dispose();
+    }
+  });
+}
 
-  const tiles = terrain.loadedTiles
-    ? `${terrain.loadedTiles} terrain tiles${terrain.localTiles === terrain.loadedTiles ? '' : ` (${terrain.loadedTiles - terrain.localTiles} remote)`}`
-    : 'flat terrain (tiles unavailable)';
-  worldSource = `${b.source} · ${city.records.length} buildings · ${targets.list.length} chimneys · ${tiles}`;
-  console.info(worldSource);
-  $('#credits').textContent = `${b.fallback ? '' : `Map data ${OSM_ATTRIBUTION}. `}${TERRAIN_ATTRIBUTION}.`;
-  status(worldSource);
-  $('#btn-start').disabled = false;
+// Start high enough to clear everything in the first stretch of flight.
+function findSpawn(loc) {
+  const h = (loc.spawn.heading * Math.PI) / 180;
+  const fx = Math.sin(h), fz = -Math.cos(h);
+  let top = 0;
+  for (let d = -200; d <= 1600; d += 50) {
+    for (let s = -300; s <= 300; s += 100) {
+      top = Math.max(top, surfaceAt(loc.spawn.x + fx * d - fz * s, loc.spawn.z + fz * d + fx * s));
+    }
+  }
+  return { x: loc.spawn.x, z: loc.spawn.z, heading: loc.spawn.heading, y: top + 180 };
+}
+
+function loadWorld(loc) {
+  if (world?.loc === loc) return Promise.resolve();
+  if (loading?.loc === loc) return loading.promise;
+  const promise = (async () => {
+    status(`Flying to ${loc.name}…`);
+    $('#btn-start').disabled = true;
+    setOrigin(loc.origin);
+    const t = new Terrain();
+    const [, b] = await Promise.all([
+      t.load(loc.terrain, dataDir(loc)).catch((e) => console.warn('terrain failed', e)),
+      loadBuildings(loc),
+    ]);
+    status(`Building ${loc.name}…`);
+    await new Promise((r) => setTimeout(r, 30)); // let the status paint
+
+    disposeTree(terrainMesh);
+    disposeTree(city?.group);
+    disposeTree(targets?.group);
+    presents?.clear();
+    terrain = t;
+    terrainMesh = terrain.buildMesh(loc.terrain);
+    scene.add(terrainMesh);
+    city = buildCity(b.list, terrain);
+    scene.add(city.group);
+    targets = new Targets(city.records, { max: G.maxTargets, spacing: G.targetSpacing });
+    scene.add(targets.group);
+    scoreClutter(targets, city.records, terrain);
+    presents ??= new PresentSystem(scene, { onHit, onMiss, surfaceAt });
+    world = { loc, spawn: findSpawn(loc), boundary: loc.terrain.extent * 0.85 };
+    sleigh.reset(world.spawn);
+
+    const tiles = terrain.loadedTiles
+      ? `${terrain.loadedTiles} terrain tiles${terrain.localTiles === terrain.loadedTiles ? '' : ` (${terrain.loadedTiles - terrain.localTiles} remote)`}`
+      : 'flat terrain (tiles unavailable)';
+    worldSource = `${loc.name}: ${b.source} · ${city.records.length} buildings · ${targets.list.length} chimneys · ${tiles}`;
+    console.info(worldSource);
+    $('#credits').textContent = `${b.fallback ? '' : `Map data ${OSM_ATTRIBUTION}. `}${TERRAIN_ATTRIBUTION}.`;
+    status(worldSource);
+    $('#btn-start').disabled = false;
+  })();
+  loading = { loc, promise };
+  return promise.finally(() => {
+    if (loading?.promise === promise) loading = null;
+  });
 }
 
 // ---------- game state ----------
@@ -135,6 +183,21 @@ const game = {
 };
 const multiplier = () => Math.min(5, 1 + Math.floor(game.streak / 3));
 
+// Kid keeps it fair for young pilots; Pilot is for people who've flown sims.
+const DIFFICULTY = {
+  kid: {
+    name: 'Kid', slack: [1.9, 1.35], crashTime: 8, spare: (n) => Math.max(3, Math.ceil(n / 2)),
+    lock: CONFIG.lock, startManual: false,
+  },
+  pilot: {
+    name: 'Pilot', slack: [1.15, 0.9], crashTime: 15, spare: () => 2,
+    lock: { ...CONFIG.lock, cone: 4.5 * DEG, keepCone: 9 * DEG, acquireTime: 0.5, assistConeBonus: 1 * DEG },
+    startManual: true,
+  },
+};
+const diff = () => DIFFICULTY[settings.difficulty] || DIFFICULTY.kid;
+const bestKey = () => (settings.difficulty === 'pilot' ? 'bestRunPilot' : 'bestRun');
+
 // Reset the round. `active` limits which chimneys are open (a level's list).
 function resetRound(active, presentsInSack) {
   Object.assign(game, {
@@ -143,8 +206,8 @@ function resetRound(active, presentsInSack) {
   });
   targets.reset(active);
   presents.clear();
-  sleigh.reset(G.spawn);
-  sleigh.assist = settings.assist;
+  sleigh.reset(world.spawn);
+  sleigh.assist = game.mode === 'levels' && diff().startManual ? false : settings.assist;
   input.setThrottle(CONFIG.flight.startThrottle);
   touch.setAssist(sleigh.assist);
   hud.messages.length = 0;
@@ -152,29 +215,38 @@ function resetRound(active, presentsInSack) {
 }
 
 function setWeather(spec) {
-  sky.setFog(spec ? spec.fog : null);
+  sky.setFog(spec ? spec.fog : world?.loc.fog);
   sky.setDawn(0);
   snow.fall = spec ? spec.snow : 1;
 }
 
 // Show the level briefing; the clock starts when the player presses Go.
-function briefLevel(level, { freshRun = false } = {}) {
+// Loads the level's town first if the sleigh is somewhere else.
+async function briefLevel(level, { freshRun = false } = {}) {
+  const loc = locationForLevel(level);
+  if (world?.loc !== loc) {
+    game.state = 'loading';
+    showOverlay({ title: `Flying to ${loc.name}…`, sub: loc.country });
+    await loadWorld(loc);
+  }
   if (freshRun) game.score = 0;
   game.mode = 'levels';
   game.level = level;
   game.levelStartScore = game.score;
-  game.plan = planLevel(level, targets, G.spawn);
+  settings.town = loc.id;
+  saveSettings();
+  game.plan = planLevel(level, targets, world.spawn, { loc, slack: diff().slack });
   const n = game.plan.targets.length;
   game.timeLeft = game.plan.time;
-  resetRound(game.plan.targets, n + Math.max(3, Math.ceil(n / 2)));
+  resetRound(game.plan.targets, n + diff().spare(n));
   setWeather(game.plan);
   game.state = 'briefing';
-  const extra = level >= 5 ? ' Some are tucked between tall buildings, and the snow is getting heavier.' :
-    level >= 3 ? ' Watch out for taller buildings.' : '';
+  const arriving = level === firstLevelOf(loc);
+  const extra = level % 3 === 0 ? ' Some chimneys are tucked away where they are hard to reach.' : '';
   showOverlay({
-    title: `Level ${level}`,
-    sub: `Santa missed ${n} present${n === 1 ? '' : 's'}!`,
-    body: `Deliver them before sunrise: you have ${clockText(game.timeLeft)}. Follow the gold arrow to the next chimney.${extra} You have ${game.presents} presents in the sack.`,
+    title: arriving ? `${loc.name}, ${loc.country}` : `Level ${level}`,
+    sub: `${arriving ? `Level ${level} · ` : ''}Santa missed ${n} present${n === 1 ? '' : 's'}!`,
+    body: `${arriving ? `${loc.blurb} ` : ''}Deliver them before sunrise: you have ${clockText(game.timeLeft)}.${extra} Follow the gold arrow to the next chimney. ${game.presents} presents in the sack.`,
     primary: ['Go!', startPlaying],
     secondary: ['Menu', showMenu],
   });
@@ -191,7 +263,12 @@ function startPlaying() {
   }
 }
 
-function startFreeFlight() {
+async function startFreeFlight(loc = world.loc) {
+  if (world?.loc !== loc) {
+    game.state = 'loading';
+    showOverlay({ title: `Flying to ${loc.name}…`, sub: loc.country });
+    await loadWorld(loc);
+  }
   game.mode = 'free';
   game.score = 0;
   game.plan = null;
@@ -201,8 +278,8 @@ function startFreeFlight() {
 }
 
 // Kept for the console and the smoke test: starts a fresh run at level 1.
-function newGame() {
-  briefLevel(1, { freshRun: true });
+async function newGame() {
+  await briefLevel(1, { freshRun: true });
   startPlaying();
 }
 
@@ -264,8 +341,8 @@ function crash() {
   game.streak = 0;
   if (game.mode === 'levels') {
     // Against the clock a crash costs time, not presents.
-    game.timeLeft = Math.max(0, game.timeLeft - G.crashTime);
-    hud.flash(`CRASH! −${G.crashTime} s`, { color: '#ff5a4f', time: 2.5, size: 1.3 });
+    game.timeLeft = Math.max(0, game.timeLeft - diff().crashTime);
+    hud.flash(`CRASH! −${diff().crashTime} s`, { color: '#ff5a4f', time: 2.5, size: 1.3 });
   } else {
     const lost = Math.min(G.crashPenalty, game.presents);
     game.presents -= lost;
@@ -294,7 +371,7 @@ function step(dt) {
   if (input.actions.assist) toggleAssist();
   sleigh.update(dt, input.controls, surfaceAt);
 
-  const lock = targets.updateLock(dt, sleigh.pos, sleigh.fwd, CONFIG.lock, sleigh.assist);
+  const lock = targets.updateLock(dt, sleigh.pos, sleigh.fwd, game.mode === 'levels' ? diff().lock : CONFIG.lock, sleigh.assist);
   touch.setFireReady(lock.locked);
   if (input.actions.fire) fire();
   presents.update(dt);
@@ -337,18 +414,21 @@ function gameOver() {
     const bonus = secs * 20 + game.presents * 25;
     game.score += bonus;
     settings.level = Math.max(settings.level || 1, L + 1);
-    const newBest = game.score > (settings.bestRun || 0);
-    settings.bestRun = Math.max(settings.bestRun || 0, game.score);
+    const k = bestKey();
+    const newBest = game.score > (settings[k] || 0);
+    settings[k] = Math.max(settings[k] || 0, game.score);
     saveSettings();
+    const nextLoc = locationForLevel(L + 1);
+    const moving = nextLoc !== world.loc;
     showOverlay({
       title: `Level ${L} complete!`,
-      sub: `Score ${game.score}${newBest ? ' · new best!' : ` · best ${settings.bestRun}`}`,
-      body: `All ${n} presents delivered with ${clockText(game.timeLeft)} to spare. Bonus +${bonus} (${secs} s × 20, ${game.presents} spare presents × 25).`,
-      primary: [`Level ${L + 1}`, () => briefLevel(L + 1)],
+      sub: `Score ${game.score}${newBest ? ' · new best!' : ` · best ${settings[k]}`}`,
+      body: `All ${n} presents delivered with ${clockText(game.timeLeft)} to spare. Bonus +${bonus} (${secs} s × 20, ${game.presents} spare presents × 25).${moving ? ` Next stop: ${nextLoc.name}! ${nextLoc.name} is unlocked on the menu.` : ''}`,
+      primary: [moving ? `Fly to ${nextLoc.name}` : `Level ${L + 1}`, () => briefLevel(L + 1)],
       secondary: ['Menu', showMenu],
     });
   } else {
-    settings.bestRun = Math.max(settings.bestRun || 0, game.score);
+    settings[bestKey()] = Math.max(settings[bestKey()] || 0, game.score);
     saveSettings();
     showOverlay({
       title: game.endReason === 'sunrise' ? 'The sun came up!' : 'The sack is empty',
@@ -375,7 +455,7 @@ function freeFlightOver() {
     title: game.endReason === 'done' ? 'Every chimney delivered!' : 'The sack is empty',
     sub: `Score ${game.score}${newBest ? ' · new best!' : ` · best ${best}`}`,
     body: `Delivered ${game.delivered} of ${targets.activeCount} · accuracy ${acc}%`,
-    primary: ['Play again', startFreeFlight],
+    primary: ['Play again', () => startFreeFlight()],
     secondary: ['Menu', showMenu],
   });
 }
@@ -399,6 +479,7 @@ function showOverlay(opts) {
     return;
   }
   ov.hidden = false;
+  $('#towns').hidden = true;
   $('#ov-title').textContent = opts.title;
   $('#ov-sub').textContent = opts.sub || '';
   $('#ov-body').textContent = opts.body || '';
@@ -407,20 +488,53 @@ function showOverlay(opts) {
   setButton('#btn-free', opts.tertiary);
 }
 
+const unlocked = (loc) => firstLevelOf(loc) <= (settings.level || 1);
+
+// The level to play in a town: where you got to, if that's in this town.
+function levelInTown(loc) {
+  const reached = settings.level || 1;
+  return locationForLevel(reached) === loc ? reached : firstLevelOf(loc);
+}
+
+function renderTowns(selected) {
+  const box = $('#towns');
+  box.replaceChildren();
+  for (const loc of LOCATIONS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const open = unlocked(loc);
+    b.disabled = !open;
+    b.className = loc === selected ? 'selected' : '';
+    b.dataset.town = loc.id;
+    b.innerHTML = `<b>${open ? '' : '🔒 '}${loc.name}</b><small>${open ? `levels ${firstLevelOf(loc)}+` : `reach level ${firstLevelOf(loc)}`}</small>`;
+    b.addEventListener('click', () => {
+      settings.town = loc.id;
+      saveSettings();
+      showMenu();
+    });
+    box.append(b);
+  }
+  box.hidden = false;
+}
+
 function showMenu() {
   game.state = 'menu';
-  presents.clear();
+  presents?.clear();
   setWeather(null);
-  const lvl = settings.level || 1;
-  const best = settings.bestRun ? `Best score ${settings.bestRun} · reached level ${lvl}` : 'Christmas Eve over Helsinki';
+  let loc = locationById(settings.town);
+  if (!unlocked(loc)) loc = LOCATIONS[0];
+  const lvl = levelInTown(loc);
+  const first = firstLevelOf(loc);
+  const best = settings[bestKey()];
   showOverlay({
     title: 'Deck the Halls',
-    sub: best,
-    body: 'Santa missed some presents! Fly the sleigh over Helsinki and deliver them before sunrise. Each level has more chimneys, tighter streets and heavier snow.',
-    primary: lvl > 1 ? [`Continue: level ${lvl}`, () => briefLevel(lvl, { freshRun: true })] : ['Play level 1', () => briefLevel(1, { freshRun: true })],
-    secondary: lvl > 1 ? ['Start at level 1', () => briefLevel(1, { freshRun: true })] : null,
-    tertiary: ['Free flight', startFreeFlight],
+    sub: best ? `${diff().name} best score ${best} · reached level ${settings.level || 1}` : 'Christmas Eve, from Helsinki to the Alps',
+    body: 'Santa missed some presents! Fly the sleigh and deliver them before sunrise. Every three levels you fly to a new town, from flat Helsinki to the hills of Bergen and the mountains of Innsbruck.',
+    primary: [`Play level ${lvl}${lvl === first ? '' : ` in ${loc.name}`}`, () => briefLevel(lvl, { freshRun: true })],
+    secondary: lvl !== first ? [`Level ${first}`, () => briefLevel(first, { freshRun: true })] : null,
+    tertiary: [`Free flight: ${loc.name}`, () => startFreeFlight(loc)],
   });
+  renderTowns(loc);
 }
 
 function pause() {
@@ -468,6 +582,16 @@ optAssist.addEventListener('change', () => {
 });
 touch.setAssist(settings.assist);
 
+for (const r of document.querySelectorAll('input[name="difficulty"]')) {
+  r.checked = r.value === (settings.difficulty || 'kid');
+  r.addEventListener('change', () => {
+    settings.difficulty = r.value;
+    saveSettings();
+    if (game.state === 'menu') showMenu();
+    else if (game.state === 'briefing') briefLevel(game.level); // re-time the level
+  });
+}
+
 document.addEventListener('visibilitychange', () => document.hidden && pause());
 
 function requestImmersive() {
@@ -513,7 +637,7 @@ function frame(now) {
         lock: targets.lock,
         nearest: targets.nearestOpen(p),
         agl: p.y - surfaceAt(p.x, p.z),
-        outOfBounds: Math.hypot(p.x, p.z) > G.boundary,
+        outOfBounds: Math.hypot(p.x, p.z) > world.boundary,
         score: game.score,
         presents: game.presents,
         delivered: game.delivered,
@@ -530,7 +654,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-loadWorld()
+loadWorld(unlocked(locationById(settings.town)) ? locationById(settings.town) : LOCATIONS[0])
   .then(showMenu)
   .catch((e) => {
     console.error(e);
@@ -553,4 +677,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 
 // Debug handle for the console and automated smoke tests.
-window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, G.spawn) };
+window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack }), get world() { return world; }, settings, loadWorld, LOCATIONS };
