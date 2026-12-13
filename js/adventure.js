@@ -1,6 +1,6 @@
 // Kid mode: "Santa's house visits". The sleigh flies itself to a house and
 // lands on the roof. Santa walks to the glowing chimney, which takes him
-// inside; he throws presents at the targets, walks into the fireplace glow to
+// inside; he throws presents into the glowing stockings, walks into the fireplace glow to
 // get back up, then climbs into the sleigh for the next house.
 //
 // Phases: fly → roof → inside → back (roof again) → done.
@@ -102,8 +102,8 @@ function parkedSleigh(withTeam) {
 }
 
 export class Adventure {
-  constructor({ scene, camera, sky, sleighView, input, touch, getWorld, onHouseDone }) {
-    Object.assign(this, { scene, camera, sky, sleighView, input, touch, getWorld, onHouseDone });
+  constructor({ scene, camera, sky, sleighView, input, touch, sfx, getWorld, onHouseDone }) {
+    Object.assign(this, { scene, camera, sky, sleighView, input, touch, sfx, getWorld, onHouseDone });
     this.effects = new Effects(scene);
     this.phase = 'idle';
     this.time = 0;
@@ -332,7 +332,7 @@ export class Adventure {
     this.phase = 'inside';
     this.lantern.intensity = 0;
     const n = this.inside.targets.length;
-    this.say(`Throw presents at the ${n} targets!`, 'Aim at a target and press THROW');
+    this.say(`Fill the ${n} glowing stockings!`, 'Aim at a stocking and press THROW');
   }
 
   #leaveInside() {
@@ -421,6 +421,7 @@ export class Adventure {
   #fly(dt, fire) {
     if (fire && !this.fast) {
       this.fast = true;
+      this.sfx?.jingle();
       this.say('Faster, reindeer!');
     }
     const speed = FLY_SPEED * (this.fast ? 2.2 : 1);
@@ -545,7 +546,7 @@ export class Adventure {
     const left = ins.targets.filter((t) => !t.hit).length;
     if (left === 0 && !this.exitOrb.visible) {
       this.exitOrb.visible = true;
-      this.say('All the presents are delivered!', 'Find the glowing fireplace');
+      this.say('All the stockings are full!', 'Find the glowing fireplace');
     }
     if (this.exitOrb.visible && !this.fade && Math.hypot(this.pos.x - ins.exitPos.x, this.pos.z - ins.exitPos.z) < 1.2) {
       this.#transition(() => this.#backOnRoof());
@@ -561,6 +562,7 @@ export class Adventure {
     mesh.position.copy(from);
     ins.scene.add(mesh);
     this.thrown++;
+    this.sfx?.jingle();
     if (target) {
       const d = from.distanceTo(target.pos);
       const ctrl = from.clone().lerp(target.pos, 0.5);
@@ -575,17 +577,19 @@ export class Adventure {
   #hit(t) {
     if (t.hit) return;
     t.hit = true;
-    t.mesh.material.color.set(0x7dffa0);
-    // A wrapped present pops out in front of the target.
+    t.fill?.();
+    this.sfx?.hoHoHo();
+    // A wrapped present peeks out of the top of the stocking.
     const gift = makePresentMesh(this.thrown + 3);
-    gift.scale.setScalar(0.28);
-    gift.position.copy(t.pos);
+    gift.scale.setScalar(0.24);
+    gift.position.copy(t.giftPos ?? t.pos);
+    gift.rotation.set(0.2, 0.5, 0.15);
     t.gift = gift;
     this.inside.scene.add(gift);
     this.insideFx.burst(t.pos, { color: 0xffd75e, count: 60, speed: 3, life: 1.1, size: 0.12, gravity: -2 });
     this.insideFx.burst(t.pos, { color: 0x3dff8a, count: 30, speed: 2, life: 1.1, size: 0.1, gravity: -2 });
     const left = this.inside.targets.filter((x) => !x.hit).length;
-    if (left > 0) this.say(left === 1 ? 'One more target!' : `${left} targets to go!`);
+    if (left > 0) this.say(left === 1 ? 'One more stocking!' : `${left} stockings to go!`);
   }
 
   get targetCount() {

@@ -1,5 +1,5 @@
 // Kid mode: the inside of a house, made up per house number. Rooms on a grid,
-// joined by doorways; targets on the walls; a Christmas tree where Santa
+// joined by doorways; glowing stockings (the targets) on the walls; a Christmas tree where Santa
 // arrives and a fireplace (the way back up) in the farthest room.
 
 import * as THREE from 'three';
@@ -32,21 +32,25 @@ export function houseSpec(house) {
   };
 }
 
-function bullseyeTexture() {
+// Soft round glow for the stockings (drawn once, shared).
+function glowTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
-  const rings = ['#ffd23f', '#d62828', '#ffffff', '#d62828', '#ffffff', '#d62828'];
-  rings.forEach((col, i) => {
-    g.fillStyle = col;
-    g.beginPath();
-    g.arc(64, 64, 64 - i * 10.5, 0, Math.PI * 2);
-    g.fill();
-  });
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+const STOCKING_COLORS = [0xd62828, 0x2a9d4b, 0xc81d5a, 0x1f7a8c];
+const GLOW_WAITING = 0xffd23f; // gold: still needs a present
+const GLOW_FULL = 0x7dffa0; // green: filled
 
 export function buildInterior(house) {
   const spec = houseSpec(house);
@@ -212,13 +216,6 @@ export function buildInterior(house) {
     flames.push(sp);
     disposables.push(sp.material);
   }
-  // Stockings on the mantel.
-  for (const off of [-0.6, 0, 0.6]) {
-    const st = new THREE.Mesh(geo(new THREE.BoxGeometry(0.22, 0.4, 0.08)), mat({ color: pick([0xd62828, 0x2a9d4b, 0xffffff]) }));
-    st.position.set(fx + fpWall.nx * 0.42 + (fpWall.alongX ? off : 0), 1.0, fz + fpWall.nz * 0.42 + (fpWall.alongX ? 0 : off));
-    st.lookAt(st.position.x + fpWall.nx, 1.0, st.position.z + fpWall.nz);
-    scene.add(st);
-  }
   const fireLight = new THREE.PointLight(0xff9a40, 6, 9, 1.5);
   fireLight.position.set(fpWall.x + fpWall.nx * 1.2, 0.8, fpWall.z + fpWall.nz * 1.2);
   scene.add(fireLight);
@@ -310,9 +307,9 @@ export function buildInterior(house) {
     scene.add(frame, win);
   }
 
-  // ---------- targets ----------
-  const tex = bullseyeTexture();
-  disposables.push(tex);
+  // ---------- targets: glowing Christmas stockings on the walls ----------
+  const glowTex = glowTexture();
+  disposables.push(glowTex);
   const usable = slots.filter((s) => !(s.room === exitRoom && Math.hypot(s.x - fpWall.x, s.z - fpWall.z) < 1.6));
   for (let i = usable.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -325,15 +322,55 @@ export function buildInterior(house) {
     if (s && chosen.length < spec.targets) chosen.push(s);
   }
   for (const s of usable) if (chosen.length < spec.targets && !chosen.includes(s)) chosen.push(s);
-  const diskGeo = geo(new THREE.CircleGeometry(0.38, 32));
+  // Stocking parts, in local space: +z faces into the room, toes point +x.
+  const legGeo = geo(new THREE.BoxGeometry(0.3, 0.5, 0.14));
+  const footGeo = geo(new THREE.BoxGeometry(0.44, 0.2, 0.14));
+  const cuffGeo = geo(new THREE.BoxGeometry(0.4, 0.15, 0.18));
+  const toeGeo = geo(new THREE.BoxGeometry(0.13, 0.2, 0.15));
+  const loopGeo = geo(new THREE.BoxGeometry(0.04, 0.12, 0.04));
+  const white = mat({ color: 0xffffff, emissive: 0x444444 });
   const targets = chosen.map((s, i) => {
-    const y = 1.35 + ((i * 0.37) % 0.5);
-    const m = new THREE.Mesh(diskGeo, new THREE.MeshBasicMaterial({ map: tex }));
-    disposables.push(m.material);
-    m.position.set(s.x + s.nx * 0.03, y, s.z + s.nz * 0.03);
-    m.lookAt(m.position.x + s.nx, y, m.position.z + s.nz);
-    scene.add(m);
-    return { mesh: m, pos: m.position.clone().add(new THREE.Vector3(s.nx * 0.15, 0, s.nz * 0.15)), room: s.room, hit: false };
+    const y = 1.3 + ((i * 0.37) % 0.45);
+    const color = STOCKING_COLORS[i % STOCKING_COLORS.length];
+    const knit = mat({ color, emissive: color, emissiveIntensity: 0.35 });
+    const g = new THREE.Group();
+    const leg = new THREE.Mesh(legGeo, knit);
+    leg.position.set(0, 0.02, 0);
+    const foot = new THREE.Mesh(footGeo, knit);
+    foot.position.set(0.07, -0.29, 0);
+    const toe = new THREE.Mesh(toeGeo, white);
+    toe.position.set(0.355, -0.29, 0.005);
+    const cuff = new THREE.Mesh(cuffGeo, white);
+    cuff.position.set(0, 0.32, 0.01);
+    const loop = new THREE.Mesh(loopGeo, white);
+    loop.position.set(-0.14, 0.45, 0);
+    // Glow behind the stocking, so it stands out from across the room.
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: GLOW_WAITING, transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    glow.position.set(0.03, 0, -0.06);
+    glow.scale.set(1.25, 1.4, 1);
+    disposables.push(glow.material);
+    g.add(glow, leg, foot, toe, cuff, loop);
+    if (i % 2) g.scale.x = -1; // every other one points its toes the other way
+    g.position.set(s.x + s.nx * 0.09, y, s.z + s.nz * 0.09);
+    g.lookAt(g.position.x + s.nx, y, g.position.z + s.nz);
+    scene.add(g);
+    const t = {
+      mesh: g, glow, knit, phase: i * 1.3,
+      pos: g.position.clone().add(new THREE.Vector3(s.nx * 0.12, 0, s.nz * 0.12)),
+      giftPos: g.position.clone().add(new THREE.Vector3(s.nx * 0.1, 0.42, s.nz * 0.1)),
+      room: s.room, hit: false,
+    };
+    // Filled: the glow turns green and stops pulsing.
+    t.fill = () => {
+      glow.material.color.set(GLOW_FULL);
+      glow.material.opacity = 0.3; // much dimmer than the pulsing gold, so full ones fade back
+      glow.scale.set(0.95, 1.1, 1);
+      knit.emissiveIntensity = 0.2;
+    };
+    return t;
   });
 
   // ---------- light ----------
@@ -387,6 +424,14 @@ export function buildInterior(house) {
       }
       fireLight.intensity = 5 + Math.sin(time * 11) * 0.8 + Math.sin(time * 27) * 0.5;
       for (const b of bulbs) b.visible = Math.sin(time * 2 + b.userData.phase) > -0.6;
+      // Waiting stockings pulse so they're easy to spot.
+      for (const t of targets) {
+        if (t.hit) continue;
+        const p = 0.5 + 0.5 * Math.sin(time * 3.2 + t.phase);
+        t.glow.material.opacity = 0.55 + 0.4 * p;
+        t.glow.scale.set(1.15 + 0.25 * p, 1.3 + 0.28 * p, 1);
+        t.knit.emissiveIntensity = 0.3 + 0.3 * p;
+      }
     },
     dispose() {
       for (const d of disposables) d.dispose();

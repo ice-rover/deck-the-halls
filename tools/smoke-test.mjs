@@ -133,6 +133,8 @@ async function run(name, ctxOpts, { touch }) {
     d: __deck.game.delivered, p: __deck.game.presents, s: __deck.game.score,
     marked: __deck.targets.list.filter((t) => t.state === 'delivered').length,
   }));
+  const snd = await page.evaluate(() => ({ ...__deck.sfx.played, state: __deck.sfx.ctx?.state }));
+  ok(snd.jingle >= 1 && snd.ho >= 1, `fire jingles and a delivery laughs (${snd.jingle} jingle, ${snd.ho} ho ho ho; audio ${snd.state})`);
   ok(g.d === 1 && g.p === g.sack - 1 && g.s >= 100 && g.marked === 1, `present delivered via ${touch ? 'FIRE button' : 'Space'} (score ${g.s}, presents ${g.p})`);
   await page.screenshot({ path: join(shots, `${name}-5-delivered.png`) });
 
@@ -279,7 +281,7 @@ async function run(name, ctxOpts, { touch }) {
 }
 
 // Kid mode: autopilot to a roof, walk into the chimney glow, hit every target
-// inside, walk into the fireplace glow, back into the sleigh, next house.
+// inside (the glowing stockings), walk into the fireplace glow, back into the sleigh, next house.
 async function runKid(name, ctxOpts, { touch }) {
   console.log(`\n=== kid mode (${name}) ===`);
   const ctx = await browser.newContext(ctxOpts);
@@ -334,11 +336,11 @@ async function runKid(name, ctxOpts, { touch }) {
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(shots, `kid-${name}-2-inside.png`) });
 
-  // Face each target from 3 m away and throw.
+  // Face each stocking from 3 m away and throw.
   const total = await page.evaluate(() => __deck.adventure.inside.targets.length);
   for (let i = 0; i < total; i++) {
     await page.evaluate(() => {
-      const a = __deck.adventure, t = a.inside.targets.find((x) => !x.hit && !x.claimed);
+      const a = __deck.adventure, t = a.inside?.targets.find((x) => !x.hit && !x.claimed);
       if (!t) return;
       const n = new t.pos.constructor(0, 0, 1).applyQuaternion(t.mesh.quaternion);
       a.pos.x = t.pos.x + n.x * 3;
@@ -348,12 +350,21 @@ async function runKid(name, ctxOpts, { touch }) {
     await until(page, () => !!__deck.adventure.aimTarget(), null, 3000);
     if (touch) await page.tap('#btn-fire');
     else await page.keyboard.press('Space');
-    await until(page, (k) => __deck.adventure.inside.targets.filter((t) => t.hit).length > k, i, 8000);
+    await until(page, (k) => !__deck.adventure.inside || __deck.adventure.inside.targets.filter((t) => t.hit).length > k, i, 8000);
   }
-  const hits = await page.evaluate(() => ({ hit: __deck.adventure.inside.targets.filter((t) => t.hit).length, exit: __deck.adventure.exitOrb.visible }));
-  ok(hits.hit === total && hits.exit, `${hits.hit} of ${total} targets hit by throwing; the fireplace glow appears`);
+  // Standing in front of the last stocking can already be inside the fireplace glow,
+  // which (correctly) takes Santa straight back up, so read the result either way.
+  const hits = await page.evaluate(() => {
+    const a = __deck.adventure;
+    if (!a.inside) return { hit: a.lastTargetCount, exit: a.phase === 'back' || a.fade != null };
+    return { hit: a.inside.targets.filter((t) => t.hit).length, exit: a.exitOrb.visible };
+  });
+  ok(hits.hit === total && hits.exit, `${hits.hit} of ${total} stockings filled by throwing; the fireplace glow appears`);
+  const ksnd = await page.evaluate(() => __deck.sfx.played);
+  ok(ksnd.jingle >= total && ksnd.ho >= 1, `throws jingle (${ksnd.jingle}) and filled stockings laugh (${ksnd.ho})`);
   await page.evaluate(() => {
     const a = __deck.adventure;
+    if (!a.inside) return;
     a.pos.x = a.inside.exitPos.x;
     a.pos.z = a.inside.exitPos.z;
   });

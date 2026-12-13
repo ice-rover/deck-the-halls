@@ -361,7 +361,7 @@ export class Hud {
       ctx.textAlign = 'right';
       ctx.font = font(22);
       ctx.fillStyle = s.hits === s.total ? '#7dffa0' : '#ffffff';
-      ctx.fillText(`🎯 ${s.hits} / ${s.total}`, right, top + 12 * k);
+      ctx.fillText(`🧦 ${s.hits} / ${s.total}`, right, top + 12 * k);
     }
 
     // Message under the top edge; fades after a few seconds, the hint stays smaller.
@@ -388,7 +388,7 @@ export class Hud {
     }
 
     if (s.phase === 'inside' || s.phase === 'roof' || s.phase === 'back') {
-      // Crosshair: turns into a gold ring when a target is lined up.
+      // Crosshair: turns into a gold ring when a stocking is lined up.
       ctx.lineWidth = 3;
       ctx.strokeStyle = s.aim ? GOLD : 'rgba(255,255,255,0.7)';
       ctx.beginPath();

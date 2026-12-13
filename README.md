@@ -54,7 +54,7 @@ viewport and an emulated landscape iPhone, then:
 - lets the clock run out (sunrise), clears level 1 and checks level 2 has more chimneys
 - opens free flight from the menu
 - kid mode (desktop with keys, phone with a real touch-stick drag): autopilot, landing, walking to the chimney by the arrow,
-  throwing at every target, the fireplace and sleigh glows, house 2, and that houses grow in rooms and targets
+  throwing into every stocking, the fireplace and sleigh glows, house 2, and that houses grow in rooms and stockings
 - (desktop) unlocks Innsbruck, picks it and Pilot on the menu, checks it loads from the folder, that Pilot's clock is
   tighter than Cadet's, and that Pilot starts in manual
 - fails on any page error
@@ -91,14 +91,20 @@ The menu switch picks one of three ways to play: **Kid** (house visits), **Cadet
 - No flying and no clock. The sleigh flies itself to a house (press THROW to go faster) and lands on the roof.
 - Santa walks: stick up/down to walk, sideways to turn (keys: W/S or ↑/↓ to walk, A/D or ←/→ to turn, Q/E to step sideways;
   gamepad: left stick, right stick to step sideways). A gold arrow at the bottom always points the way. Santa can't fall off the roof.
-- Walk into the glowing chimney to go inside. Aim at the bullseye targets on the walls and press THROW: when one is lined up,
-  the crosshair turns gold and the present flies straight to it. When every target has a present, the fireplace glows:
+- Walk into the glowing chimney to go inside. Aim at the glowing Christmas stockings on the walls and press THROW: when one is lined up,
+  the crosshair turns gold and the present flies straight into it. Full stockings glow green instead of gold. When every
+  stocking is full, the fireplace glows:
   walk into it to get back to the roof, then walk into the blue glow around the sleigh.
-- Each house is bigger: house 1 is one room with 3 targets; house *n* has *n* rooms (up to 9), *n*+2 targets (up to 12), more
-  furniture in the way and, from house 5, extra doorways. Rooms, furniture and targets are made from the house number, so house 4
+- Each house is bigger: house 1 is one room with 3 targets; house *n* has *n* rooms (up to 9), *n*+2 stockings (up to 12), more
+  furniture in the way and, from house 5, extra doorways. Rooms, furniture and stockings are made from the house number, so house 4
   is the same for everyone. Houses 1–3 are in Helsinki, 4–6 in Bergen, 7 and up in Innsbruck. Later roofs park the sleigh
   farther from the chimney.
 - Progress (the next house) is kept in localStorage.
+
+**Sound** (`js/audio.js`): sleigh bells when a present is thrown or fired, and Santa's "ho ho ho" when one lands
+(a single bell instead if presents land in quick succession). Both are made with Web Audio when they play, so there are
+no audio files. Sound starts after the first touch or key press (a browser rule) and can be turned off on the menu.
+On iPhone, the ring/silent switch also mutes it.
 
 **Levels: "Santa missed some presents"** (Cadet and Pilot)
 
@@ -162,7 +168,8 @@ js/targets.js       chimney selection, beacons, reticle lock
 js/levels.js        level plans: which chimneys, time to sunrise, weather
 js/locations.js     the towns, in level order
 js/adventure.js     Kid mode: autopilot, roof walking, orbs, throwing presents
-js/interior.js      Kid mode: rooms, furniture, targets and fireplace for a house number
+js/interior.js      Kid mode: rooms, furniture, stockings and fireplace for a house number
+js/audio.js         sound effects (Web Audio, no files)
 js/presents.js      present trajectories + particle effects
 js/buildings.js     OSM footprint extrusion, window textures, collision grid
 js/terrain.js       Terrarium heightfield + mesh
