@@ -18,6 +18,8 @@ export class InputManager {
     this.throttle = throttle;
     this.invertPitch = invertPitch;
     this.controls = { pitch: 0, roll: 0, yaw: 0, throttle };
+    // Uninverted stick/keys, for walking (stick up / W = +forward).
+    this.raw = { forward: 0, turn: 0, strafe: 0 };
     this.actions = { fire: false, assist: false, pause: false };
     this.lastDevice = 'none';
   }
@@ -47,6 +49,9 @@ export class InputManager {
     this.controls.roll = clamp(f.roll, -1, 1);
     this.controls.yaw = clamp(f.yaw, -1, 1);
     this.controls.throttle = this.throttle;
+    this.raw.forward = clamp(-f.pitch, -1, 1);
+    this.raw.turn = clamp(f.roll, -1, 1);
+    this.raw.strafe = clamp(f.yaw, -1, 1);
     this.actions.fire = f.fire;
     this.actions.assist = f.assist;
     this.actions.pause = f.pause;

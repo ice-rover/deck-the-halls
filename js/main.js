@@ -13,6 +13,7 @@ import { PresentSystem, Effects } from './presents.js';
 import { setupSky, Snow } from './sky.js';
 import { SleighView } from './sleigh.js';
 import { Hud } from './hud.js';
+import { Adventure } from './adventure.js';
 import { InputManager } from './input/manager.js';
 import { KeyboardSource } from './input/keyboard.js';
 import { TouchSource } from './input/touch.js';
@@ -23,9 +24,15 @@ const G = CONFIG.game;
 
 // ---------- settings ----------
 const SETTINGS_KEY = 'deck-the-halls.settings';
-const settings = { invertPitch: false, assist: true, best: 0, bestRun: 0, bestRunPilot: 0, level: 1, town: 'helsinki', difficulty: 'kid' };
+const settings = {
+  invertPitch: false, assist: true, best: 0, bestRun: 0, bestRunPilot: 0, level: 1, town: 'helsinki',
+  difficulty: 'cadet', house: 1, v: 2,
+};
 try {
-  Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
+  const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+  // Before v2, "kid" meant the gentle simulator, which is now called Cadet.
+  if (!saved.v && saved.difficulty === 'kid') saved.difficulty = 'cadet';
+  Object.assign(settings, saved, { v: 2 });
 } catch {}
 const saveSettings = () => {
   try {
@@ -183,10 +190,11 @@ const game = {
 };
 const multiplier = () => Math.min(5, 1 + Math.floor(game.streak / 3));
 
-// Kid keeps it fair for young pilots; Pilot is for people who've flown sims.
+// Simulator difficulties. Cadet keeps it fair for young pilots; Pilot is for
+// people who've flown sims. (Kid is the house adventure, js/adventure.js.)
 const DIFFICULTY = {
-  kid: {
-    name: 'Kid', slack: [1.9, 1.35], crashTime: 8, spare: (n) => Math.max(3, Math.ceil(n / 2)),
+  cadet: {
+    name: 'Cadet', slack: [1.9, 1.35], crashTime: 8, spare: (n) => Math.max(3, Math.ceil(n / 2)),
     lock: CONFIG.lock, startManual: false,
   },
   pilot: {
@@ -195,7 +203,8 @@ const DIFFICULTY = {
     startManual: true,
   },
 };
-const diff = () => DIFFICULTY[settings.difficulty] || DIFFICULTY.kid;
+const diff = () => DIFFICULTY[settings.difficulty] || DIFFICULTY.cadet;
+const kidMode = () => settings.difficulty === 'kid';
 const bestKey = () => (settings.difficulty === 'pilot' ? 'bestRunPilot' : 'bestRun');
 
 // Reset the round. `active` limits which chimneys are open (a level's list).
@@ -460,6 +469,78 @@ function freeFlightOver() {
   });
 }
 
+// ---------- kid mode: house visits ----------
+const adventure = new Adventure({
+  scene, camera, sky, sleighView, input, touch,
+  getWorld: () => ({ targets, surfaceAt, terrain, city }),
+  onHouseDone: houseDone,
+});
+
+function setKidControls(on) {
+  document.body.classList.toggle('kid-mode', on);
+  $('#btn-fire').textContent = on ? 'THROW' : 'FIRE';
+}
+
+function leaveKid() {
+  if (adventure.phase === 'idle') return;
+  adventure.clearHouse();
+  adventure.phase = 'idle';
+  sleighView.group.visible = true;
+  camera.near = 0.3;
+  camera.updateProjectionMatrix();
+  setKidControls(false);
+}
+
+async function briefHouse(house) {
+  const loc = locationForLevel(house);
+  leaveKid();
+  if (world?.loc !== loc) {
+    game.state = 'loading';
+    showOverlay({ title: `Flying to ${loc.name}…`, sub: loc.country });
+    await loadWorld(loc);
+  }
+  game.mode = 'kid';
+  game.house = house;
+  targets.reset([]);
+  setWeather(null);
+  sleigh.reset(world.spawn);
+  game.state = 'briefing';
+  showOverlay({
+    title: `House ${house}`,
+    sub: `${loc.name} · Santa's sleigh flies itself`,
+    body: 'The reindeer land on the roof. Walk to the glowing chimney to go inside, throw presents at every target, then walk into the glowing fireplace to get back to the sleigh.',
+    primary: ['Go!', () => startHouse(house, null)],
+    secondary: ['Menu', showMenu],
+  });
+}
+
+function startHouse(house, fromRoof) {
+  game.mode = 'kid';
+  game.house = house;
+  adventure.start(house, fromRoof || world.spawn, { fromRoof: !!fromRoof });
+  game.state = 'playing';
+  setKidControls(true);
+  showOverlay(null);
+  requestImmersive();
+}
+
+function houseDone({ house, thrown, targets: n }) {
+  game.state = 'over';
+  settings.house = Math.max(settings.house || 1, house + 1);
+  saveSettings();
+  const next = house + 1;
+  const nextLoc = locationForLevel(next);
+  const moving = nextLoc !== world.loc;
+  const stars = thrown <= n + 1 ? 3 : thrown <= n * 2 ? 2 : 1;
+  showOverlay({
+    title: `House ${house} done!`,
+    sub: '⭐'.repeat(stars) + '☆'.repeat(3 - stars),
+    body: `You delivered all ${n} presents${thrown > n ? ` (${thrown} throws)` : ' without missing once'}. ${moving ? `Next stop: ${nextLoc.name}!` : 'The reindeer are ready for the next house.'}`,
+    primary: [moving ? `Fly to ${nextLoc.name}` : 'Next house', () => (moving ? briefHouse(next) : startHouse(next, adventure.takeoffPoint()))],
+    secondary: ['Menu', showMenu],
+  });
+}
+
 // ---------- overlay / menus ----------
 // Buttons are [label, action]; #btn-start is always the primary one.
 const buttonActions = new Map();
@@ -479,6 +560,9 @@ function showOverlay(opts) {
     return;
   }
   ov.hidden = false;
+  // Only the menus show options, help and credits; other screens stay short enough for a phone.
+  ov.classList.toggle('compact', !opts.full);
+  ov.querySelector('.panel').scrollTop = 0;
   $('#towns').hidden = true;
   $('#ov-title').textContent = opts.title;
   $('#ov-sub').textContent = opts.sub || '';
@@ -517,16 +601,31 @@ function renderTowns(selected) {
   box.hidden = false;
 }
 
+function showKidMenu() {
+  const h = settings.house || 1;
+  showOverlay({
+    full: true,
+    title: 'Deck the Halls',
+    sub: h > 1 ? `Santa's house visits · next is house ${h}` : "Santa's house visits",
+    body: "The sleigh flies itself! Land on a roof, find the glowing chimney, deliver presents to every target inside, then find the fireplace to get back. Each house is bigger than the last.",
+    primary: [`Visit house ${h}`, () => briefHouse(h)],
+    secondary: h > 1 ? ['House 1', () => briefHouse(1)] : null,
+  });
+}
+
 function showMenu() {
   game.state = 'menu';
   presents?.clear();
+  leaveKid();
   setWeather(null);
+  if (kidMode()) return showKidMenu();
   let loc = locationById(settings.town);
   if (!unlocked(loc)) loc = LOCATIONS[0];
   const lvl = levelInTown(loc);
   const first = firstLevelOf(loc);
   const best = settings[bestKey()];
   showOverlay({
+    full: true,
     title: 'Deck the Halls',
     sub: best ? `${diff().name} best score ${best} · reached level ${settings.level || 1}` : 'Christmas Eve, from Helsinki to the Alps',
     body: 'Santa missed some presents! Fly the sleigh and deliver them before sunrise. Every three levels you fly to a new town, from flat Helsinki to the hills of Bergen and the mountains of Innsbruck.',
@@ -540,8 +639,19 @@ function showMenu() {
 function pause() {
   if (game.state !== 'playing') return;
   game.state = 'paused';
+  if (game.mode === 'kid') {
+    return showOverlay({
+      full: true,
+      title: 'Paused',
+      sub: `House ${game.house}`,
+      primary: ['Resume', resume],
+      secondary: ['Start the house again', () => briefHouse(game.house)],
+      tertiary: ['Menu', showMenu],
+    });
+  }
   const clock = game.mode === 'levels' ? ` · ☀ ${clockText(game.timeLeft)}` : '';
   showOverlay({
+    full: true,
     title: 'Paused',
     sub: `Score ${game.score} · 🎁 ${game.presents}${clock}`,
     primary: ['Resume', resume],
@@ -588,7 +698,8 @@ for (const r of document.querySelectorAll('input[name="difficulty"]')) {
     settings.difficulty = r.value;
     saveSettings();
     if (game.state === 'menu') showMenu();
-    else if (game.state === 'briefing') briefLevel(game.level); // re-time the level
+    else if (game.state === 'briefing' && game.mode === 'levels' && !kidMode()) briefLevel(game.level); // re-time the level
+    else if (game.state === 'briefing') showMenu(); // switched between the adventure and the simulator
   });
 }
 
@@ -617,19 +728,27 @@ function frame(now) {
     if (game.state === 'playing') pause();
     else if (game.state === 'paused') resume();
   }
-  if (game.state === 'playing') step(dt);
+  const kid = game.mode === 'kid' && adventure.phase !== 'idle';
+  if (game.state === 'playing') {
+    if (kid) adventure.update(dt, clock);
+    else step(dt);
+  }
 
-  camera.position.copy(sleigh.pos);
-  camera.quaternion.copy(sleigh.quat);
+  if (!kid) {
+    camera.position.copy(sleigh.pos);
+    camera.quaternion.copy(sleigh.quat);
+  }
   camera.updateMatrixWorld();
   sky.update(camera.position);
   snow.update(dt, camera.position);
-  sleighView.update(clock, sleigh.speed);
+  sleighView.update(clock, kid ? adventure.flySpeed || 50 : sleigh.speed);
   effects.update(dt);
   if (targets) targets.updateBeacons(camera.position, clock);
-  renderer.render(scene, camera);
+  renderer.render(kid ? adventure.activeScene : scene, camera);
 
-  if (targets && (game.state === 'playing' || game.state === 'paused')) {
+  if (kid) {
+    hud.drawKid(adventure.hudState(), game.state === 'playing' ? dt : 0);
+  } else if (targets && (game.state === 'playing' || game.state === 'paused')) {
     const p = sleigh.pos;
     hud.draw(
       {
@@ -677,4 +796,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 
 // Debug handle for the console and automated smoke tests.
-window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack }), get world() { return world; }, settings, loadWorld, LOCATIONS };
+window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack }), get world() { return world; }, settings, loadWorld, LOCATIONS, adventure, briefHouse, startHouse };

@@ -257,23 +257,131 @@ async function run(name, ctxOpts, { touch }) {
     ok(await until(page, () => __deck.game.state === 'briefing' && /Innsbruck/.test(__deck.worldSource), null, 60000), 'flies to Innsbruck');
     const inn = await page.evaluate(() => {
       const pilotTime = __deck.game.plan.time;
-      __deck.settings.difficulty = 'kid';
+      __deck.settings.difficulty = 'cadet';
       const kidTime = __deck.planLevel(7).time;
       __deck.settings.difficulty = 'pilot';
       return { src: __deck.worldSource, title: document.querySelector('#ov-title').textContent, pilotTime, kidTime, y: __deck.world.spawn.y, sack: __deck.game.presents, n: __deck.targets.remaining };
     });
     ok(/snapshot/.test(inn.src) && /25 terrain tiles/.test(inn.src) && !/remote/.test(inn.src) && external.length === 0, `Innsbruck loads from the folder: ${inn.src}`);
     ok(/Innsbruck, Austria/.test(inn.title) && inn.y > 700, `Innsbruck briefing, spawn ${inn.y.toFixed(0)} m above sea level`);
-    ok(inn.pilotTime < inn.kidTime * 0.8 && inn.sack === inn.n + 2, `Pilot: ${inn.pilotTime} s vs Kid ${inn.kidTime} s, ${inn.sack} presents for ${inn.n} chimneys`);
+    ok(inn.pilotTime < inn.kidTime * 0.8 && inn.sack === inn.n + 2, `Pilot: ${inn.pilotTime} s vs Cadet ${inn.kidTime} s, ${inn.sack} presents for ${inn.n} chimneys`);
     await page.screenshot({ path: join(shots, `${name}-10-innsbruck-briefing.png`) });
     await page.click('#btn-start');
     await page.waitForTimeout(2000);
     const fl = await page.evaluate(() => ({ state: __deck.game.state, assist: __deck.sleigh.assist, agl: __deck.sleigh.pos.y - 0, crashes: __deck.game.crashLog.length }));
     ok(fl.state === 'playing' && !fl.assist && fl.crashes === 0, `Pilot starts in manual and flies in the valley without crashing`);
     await page.screenshot({ path: join(shots, `${name}-11-innsbruck.png`) });
-    await page.evaluate(() => { __deck.settings.difficulty = 'kid'; __deck.settings.level = 1; __deck.settings.town = 'helsinki'; });
+    await page.evaluate(() => { __deck.settings.difficulty = 'cadet'; __deck.settings.level = 1; __deck.settings.town = 'helsinki'; });
   }
 
+  ok(errors.length === 0, `no page errors${errors.length ? `:\n      ${errors.join('\n      ')}` : ''}`);
+  await ctx.close();
+}
+
+// Kid mode: autopilot to a roof, walk into the chimney glow, hit every target
+// inside, walk into the fireplace glow, back into the sleigh, next house.
+async function runKid(name, ctxOpts, { touch }) {
+  console.log(`\n=== kid mode (${name}) ===`);
+  const ctx = await browser.newContext(ctxOpts);
+  await ctx.route('**/*', (route) => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()));
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.goto(url);
+  await until(page, () => __deck.game.state === 'menu', null, 120000);
+  await page.click('.difficulty label:first-child'); // Kid
+  const menu = await page.textContent('#btn-start');
+  ok(menu === 'Visit house 1' && (await page.evaluate(() => document.querySelector('#towns').hidden)), `Kid menu offers "${menu}" without the town picker`);
+  await page.click('#btn-start');
+  ok(await until(page, () => __deck.game.state === 'briefing'), 'house 1 briefing');
+  if (touch) await page.tap('#btn-start');
+  else await page.click('#btn-start');
+  ok(await until(page, () => __deck.adventure.phase === 'fly' && __deck.adventure.flyT > 0), 'the sleigh flies itself');
+  const ui = await page.evaluate(() => ({
+    fire: document.querySelector('#btn-fire').textContent,
+    thr: getComputedStyle(document.querySelector('#throttle-track')).display,
+  }));
+  ok(ui.fire === 'THROW' && ui.thr === 'none', `kid controls: ${ui.fire} button, no throttle`);
+  await page.screenshot({ path: join(shots, `kid-${name}-1-flying.png`) });
+  await page.evaluate(() => __deck.adventure.skipFlight());
+  const roof = await page.evaluate(() => {
+    const a = __deck.adventure;
+    return { phase: a.phase, onRoof: Math.abs(a.pos.y - a.target.building.top - 1.7) < 0.01, d: Math.hypot(a.pos.x - a.target.base.x, a.pos.z - a.target.base.z) };
+  });
+  ok(roof.phase === 'roof' && roof.onRoof && roof.d < 12, `landed on the roof, ${roof.d.toFixed(1)} m from the chimney`);
+
+  // Walk to the chimney by following the arrow: keys on desktop, the stick on the phone.
+  const cdp = touch ? await ctx.newCDPSession(page) : null;
+  const vp = page.viewportSize();
+  for (let i = 0; i < 80 && (await page.evaluate(() => __deck.adventure.phase)) === 'roof'; i++) {
+    const ang = await page.evaluate(() => __deck.adventure.hudState().arrow);
+    if (touch) {
+      const x0 = vp.width * 0.2, y0 = vp.height * 0.65;
+      const dx = Math.abs(ang) > 0.2 ? Math.sign(ang) * 40 : 0, dy = Math.abs(ang) > 0.2 ? 0 : -50;
+      const tp = (x, y) => [{ x, y, id: 1, radiusX: 5, radiusY: 5, force: 1 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: tp(x0, y0) });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: tp(x0 + dx, y0 + dy) });
+      await page.waitForTimeout(250);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      const key = ang > 0.2 ? 'KeyD' : ang < -0.2 ? 'KeyA' : 'KeyW';
+      await page.keyboard.down(key);
+      await page.waitForTimeout(250);
+      await page.keyboard.up(key);
+    }
+  }
+  ok(await until(page, () => __deck.adventure.phase === 'inside'), `walked into the chimney glow with the ${touch ? 'touch stick' : 'keyboard'}`);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: join(shots, `kid-${name}-2-inside.png`) });
+
+  // Face each target from 3 m away and throw.
+  const total = await page.evaluate(() => __deck.adventure.inside.targets.length);
+  for (let i = 0; i < total; i++) {
+    await page.evaluate(() => {
+      const a = __deck.adventure, t = a.inside.targets.find((x) => !x.hit && !x.claimed);
+      if (!t) return;
+      const n = new t.pos.constructor(0, 0, 1).applyQuaternion(t.mesh.quaternion);
+      a.pos.x = t.pos.x + n.x * 3;
+      a.pos.z = t.pos.z + n.z * 3;
+      a.yaw = Math.atan2(n.x, n.z);
+    });
+    await until(page, () => !!__deck.adventure.aimTarget(), null, 3000);
+    if (touch) await page.tap('#btn-fire');
+    else await page.keyboard.press('Space');
+    await until(page, (k) => __deck.adventure.inside.targets.filter((t) => t.hit).length > k, i, 8000);
+  }
+  const hits = await page.evaluate(() => ({ hit: __deck.adventure.inside.targets.filter((t) => t.hit).length, exit: __deck.adventure.exitOrb.visible }));
+  ok(hits.hit === total && hits.exit, `${hits.hit} of ${total} targets hit by throwing; the fireplace glow appears`);
+  await page.evaluate(() => {
+    const a = __deck.adventure;
+    a.pos.x = a.inside.exitPos.x;
+    a.pos.z = a.inside.exitPos.z;
+  });
+  ok(await until(page, () => __deck.adventure.phase === 'back'), 'the fireplace glow takes Santa back to the roof');
+  await page.evaluate(() => {
+    const a = __deck.adventure;
+    a.pos.x = a.park.x;
+    a.pos.z = a.park.z;
+  });
+  ok(await until(page, () => __deck.game.state === 'over'), 'climbing into the sleigh finishes the house');
+  const done = await page.evaluate(() => ({ title: document.querySelector('#ov-title').textContent, next: document.querySelector('#btn-start').textContent, saved: __deck.settings.house }));
+  ok(done.title === 'House 1 done!' && done.next === 'Next house' && done.saved === 2, `"${done.title}" → "${done.next}", progress saved`);
+  await page.screenshot({ path: join(shots, `kid-${name}-3-done.png`) });
+  await page.click('#btn-start');
+  const h2 = await page.evaluate(() => ({ phase: __deck.adventure.phase, house: __deck.adventure.house }));
+  ok(h2.phase === 'fly' && h2.house === 2, 'takes off for house 2');
+
+  // Bigger houses have more rooms and targets.
+  const sizes = await page.evaluate(async () => {
+    const { buildInterior } = await import('/js/interior.js');
+    return [1, 4, 9].map((h) => {
+      const i = buildInterior(h);
+      const r = `${i.rooms}r/${i.targets.length}t`;
+      i.dispose();
+      return r;
+    }).join(' ');
+  });
+  ok(sizes === '1r/3t 4r/6t 9r/11t', `houses grow: ${sizes}`);
   ok(errors.length === 0, `no page errors${errors.length ? `:\n      ${errors.join('\n      ')}` : ''}`);
   await ctx.close();
 }
@@ -313,6 +421,8 @@ async function runOffline() {
 try {
   await run('desktop', { viewport: { width: 1280, height: 720 } }, { touch: false });
   await run('phone', { ...devices['iPhone 13 landscape'] }, { touch: true });
+  await runKid('desktop', { viewport: { width: 1280, height: 720 } }, { touch: false });
+  await runKid('phone', { ...devices['iPhone 13 landscape'] }, { touch: true });
   await runOffline();
 } finally {
   await browser.close();

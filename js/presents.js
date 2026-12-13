@@ -7,7 +7,7 @@ const WRAP_COLORS = [0xd62828, 0x2a9d4b, 0x2b6cd6, 0xf2c14e, 0x9b5de5, 0xffffff]
 const RIBBON_COLORS = [0xffd700, 0xffffff, 0xd62828, 0x2a9d4b];
 const G = 9.81;
 
-function makePresentMesh(i) {
+export function makePresentMesh(i) {
   const g = new THREE.Group();
   const box = new THREE.Mesh(
     PresentSystem.boxGeo,

@@ -341,4 +341,107 @@ export class Hud {
     }
     ctx.globalAlpha = 1;
   }
+
+  // Kid mode: big friendly prompts, a guiding arrow and a soft crosshair.
+  drawKid(s, dt) {
+    const { ctx, w, h } = this;
+    const k = this.scale;
+    ctx.clearRect(0, 0, w, h);
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.7)';
+    ctx.shadowBlur = 6;
+    const font = (px, bold = true) => `${bold ? 'bold ' : ''}${Math.round(px * k)}px system-ui, sans-serif`;
+    const { left, top, right } = this.layout;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = GOLD;
+    ctx.font = font(18);
+    ctx.fillText(`🏠 House ${s.house}`, left, top + 12 * k);
+    if (s.total) {
+      ctx.textAlign = 'right';
+      ctx.font = font(22);
+      ctx.fillStyle = s.hits === s.total ? '#7dffa0' : '#ffffff';
+      ctx.fillText(`🎯 ${s.hits} / ${s.total}`, right, top + 12 * k);
+    }
+
+    // Message under the top edge; fades after a few seconds, the hint stays smaller.
+    if (s.message) {
+      const a = clamp(1.6 - s.message.t / 4, 0.55, 1);
+      ctx.globalAlpha = a;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = font(26);
+      ctx.fillText(s.message.text, w / 2, h * 0.17);
+      if (s.message.sub) {
+        ctx.font = font(16, false);
+        ctx.fillStyle = 'rgba(255,240,200,0.95)';
+        ctx.fillText(s.message.sub, w / 2, h * 0.17 + 30 * k);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (s.phase === 'fly') {
+      ctx.textAlign = 'center';
+      ctx.font = font(15, false);
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillText('Press THROW to fly faster', w / 2, h - 40 * k);
+    }
+
+    if (s.phase === 'inside' || s.phase === 'roof' || s.phase === 'back') {
+      // Crosshair: turns into a gold ring when a target is lined up.
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = s.aim ? GOLD : 'rgba(255,255,255,0.7)';
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, (s.aim ? 26 : 14) * k, 0, Math.PI * 2);
+      ctx.stroke();
+      if (s.aim) {
+        ctx.textAlign = 'center';
+        ctx.font = font(16);
+        ctx.fillStyle = GOLD;
+        ctx.fillText('THROW!', w / 2, h / 2 + 62 * k);
+      }
+    }
+
+    // Guiding arrow near the bottom, pointing where to walk.
+    if (s.arrow != null) {
+      const ax = w / 2, ay = h - 70 * k;
+      const pulse = 1 + Math.sin(performance.now() / 220) * 0.08;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(s.arrow);
+      ctx.scale(pulse, pulse);
+      ctx.fillStyle = GOLD;
+      ctx.strokeStyle = 'rgba(60,30,0,0.8)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -34 * k);
+      ctx.lineTo(26 * k, 4 * k);
+      ctx.lineTo(10 * k, 4 * k);
+      ctx.lineTo(10 * k, 30 * k);
+      ctx.lineTo(-10 * k, 30 * k);
+      ctx.lineTo(-10 * k, 4 * k);
+      ctx.lineTo(-26 * k, 4 * k);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Magic sparkle fade between places.
+    if (s.fade > 0) {
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = `rgba(255, 236, 170, ${s.fade})`;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = `rgba(255, 255, 255, ${s.fade})`;
+      const t = performance.now() / 1000;
+      for (let i = 0; i < 40; i++) {
+        const x = (Math.sin(i * 12.9898 + t * 0.7) * 0.5 + 0.5) * w;
+        const y = (Math.sin(i * 78.233 + t * 1.1) * 0.5 + 0.5) * h;
+        ctx.beginPath();
+        ctx.arc(x, y, (2 + (i % 4)) * k, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.shadowBlur = 0;
+  }
 }

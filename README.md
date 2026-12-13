@@ -53,8 +53,10 @@ viewport and an emulated landscape iPhone, then:
 - crashes (costs 8 s), pauses, resumes and empties the sack to end the round
 - lets the clock run out (sunrise), clears level 1 and checks level 2 has more chimneys
 - opens free flight from the menu
+- kid mode (desktop with keys, phone with a real touch-stick drag): autopilot, landing, walking to the chimney by the arrow,
+  throwing at every target, the fireplace and sleigh glows, house 2, and that houses grow in rooms and targets
 - (desktop) unlocks Innsbruck, picks it and Pilot on the menu, checks it loads from the folder, that Pilot's clock is
-  tighter than Kid's, and that Pilot starts in manual
+  tighter than Cadet's, and that Pilot starts in manual
 - fails on any page error
 - blocks every request that leaves the local server, so the game must load from the folder alone
 - simulates a landscape notch on the phone and checks the HUD stays clear of the buttons
@@ -81,7 +83,24 @@ pulls up automatically near the ground or roofs, and widens the lock cone by 3°
 
 ## Gameplay
 
-**Levels: "Santa missed some presents"** (the main mode)
+The menu switch picks one of three ways to play: **Kid** (house visits), **Cadet** (the simulator, gentle) and **Pilot**
+(the simulator, tight).
+
+**Kid: Santa's house visits** (`js/adventure.js`, `js/interior.js`)
+
+- No flying and no clock. The sleigh flies itself to a house (press THROW to go faster) and lands on the roof.
+- Santa walks: stick up/down to walk, sideways to turn (keys: W/S or ↑/↓ to walk, A/D or ←/→ to turn, Q/E to step sideways;
+  gamepad: left stick, right stick to step sideways). A gold arrow at the bottom always points the way. Santa can't fall off the roof.
+- Walk into the glowing chimney to go inside. Aim at the bullseye targets on the walls and press THROW: when one is lined up,
+  the crosshair turns gold and the present flies straight to it. When every target has a present, the fireplace glows:
+  walk into it to get back to the roof, then walk into the blue glow around the sleigh.
+- Each house is bigger: house 1 is one room with 3 targets; house *n* has *n* rooms (up to 9), *n*+2 targets (up to 12), more
+  furniture in the way and, from house 5, extra doorways. Rooms, furniture and targets are made from the house number, so house 4
+  is the same for everyone. Houses 1–3 are in Helsinki, 4–6 in Bergen, 7 and up in Innsbruck. Later roofs park the sleigh
+  farther from the chimney.
+- Progress (the next house) is kept in localStorage.
+
+**Levels: "Santa missed some presents"** (Cadet and Pilot)
 
 - Each level lights up a few chimneys Santa missed. Deliver them all before the ☀ clock reaches 0:00 and the sun comes up.
 - Every three levels the sleigh flies to a steeper town: **Helsinki** (levels 1–3, flat), **Bergen** (4–6, hills and a fjord),
@@ -93,7 +112,7 @@ pulls up automatically near the ground or roofs, and widens the lock cone by 3°
 - Reaching a town unlocks it on the menu, so you can jump straight there. Progress and best scores are kept in localStorage.
 - Clearing a level adds a bonus: 20 points per second left and 25 per spare present.
 
-| | Kid | Pilot |
+| | Cadet | Pilot |
 |---|---|---|
 | Clock | generous (1.9× to 1.35× the estimate) | tight (1.15× to 0.9×) |
 | Lock-on cone | 7° (+3° with assist), 0.35 s | 4.5° (+1°), 0.5 s |
@@ -142,6 +161,8 @@ js/hud.js           canvas HUD
 js/targets.js       chimney selection, beacons, reticle lock
 js/levels.js        level plans: which chimneys, time to sunrise, weather
 js/locations.js     the towns, in level order
+js/adventure.js     Kid mode: autopilot, roof walking, orbs, throwing presents
+js/interior.js      Kid mode: rooms, furniture, targets and fireplace for a house number
 js/presents.js      present trajectories + particle effects
 js/buildings.js     OSM footprint extrusion, window textures, collision grid
 js/terrain.js       Terrarium heightfield + mesh

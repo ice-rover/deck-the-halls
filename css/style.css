@@ -170,6 +170,7 @@ html, body {
   padding: 16px;
 }
 #overlay[hidden] { display: none; }
+#overlay.compact .options, #overlay.compact details, #overlay.compact .credits, #overlay.compact #status { display: none; }
 .panel {
   max-width: 560px;
   width: 100%;
@@ -244,3 +245,7 @@ th, td { padding: 3px 4px; text-align: left; border-bottom: 1px solid rgba(255, 
 @media (orientation: portrait) and (pointer: coarse) {
   #rotate-hint { display: block; }
 }
+
+/* Kid mode (house visits): just the stick and a big THROW button. */
+body.kid-mode #throttle-track, body.kid-mode #btn-assist { display: none; }
+body.kid-mode #btn-fire { font-size: 20px; }

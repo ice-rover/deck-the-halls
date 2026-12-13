@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 const TEAM_Y = -5.4; // reindeer height relative to the eye
 
-function reindeer(lead) {
+export function reindeer(lead) {
   const brown = new THREE.MeshLambertMaterial({ color: 0x6b4423, emissive: 0x1a0e06 });
   const dark = new THREE.MeshLambertMaterial({ color: 0x3b2614, emissive: 0x0d0703 });
   const antlerMat = new THREE.MeshLambertMaterial({ color: 0xd8c8a8, emissive: 0x2a2418 });
