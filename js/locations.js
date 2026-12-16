@@ -35,13 +35,27 @@ export const LOCATIONS = [
     spawn: { x: -2200, z: 200, heading: 90 }, // up the Inn valley from the west
     fog: 0.00013,
   },
+  {
+    id: 'lauterbrunnen',
+    name: 'Lauterbrunnen',
+    country: 'Switzerland',
+    blurb: 'A narrow valley between 300 m cliffs. Wengen and Mürren sit on ledges high above, so the chimneys are at very different heights.',
+    origin: { lat: 46.585, lon: 7.907, name: 'Lauterbrunnen valley' },
+    radius: 3300, // the valley village plus Wengen (north-east) and Mürren (south-west)
+    terrain: { zoom: 13, tileRadius: 2, extent: 9500, segments: 400 },
+    spawn: { x: 0, z: -3000, heading: 180 }, // up the valley from the north
+    fog: 0.0001,
+    pilotOnly: true, // Kid and Cadet finish in Innsbruck
+  },
 ];
 
 export const LEVELS_PER_TOWN = 3;
 
 // Levels 1–3 Helsinki, 4–6 Bergen, 7+ Innsbruck.
-export function locationForLevel(level) {
-  return LOCATIONS[Math.min(LOCATIONS.length - 1, Math.floor((level - 1) / LEVELS_PER_TOWN))];
+// Pilot-only towns come last, so Kid and Cadet simply stop before them.
+export function locationForLevel(level, { pilot = false } = {}) {
+  const towns = pilot ? LOCATIONS : LOCATIONS.filter((l) => !l.pilotOnly);
+  return towns[Math.min(towns.length - 1, Math.floor((level - 1) / LEVELS_PER_TOWN))];
 }
 
 export const firstLevelOf = (loc) => LOCATIONS.indexOf(loc) * LEVELS_PER_TOWN + 1;

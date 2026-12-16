@@ -21,7 +21,7 @@ Fullscreen and orientation lock need HTTPS on most phones, but the game plays wi
 Everything the game needs is in this folder, so it makes no network requests:
 
 - three.js r170 in `vendor/three/` (MIT licence included)
-- for each town (Helsinki, Bergen, Innsbruck): the OSM building snapshot in `data/<town>/buildings.json`
+- for each town (Helsinki, Bergen, Innsbruck, Lauterbrunnen): the OSM building snapshot in `data/<town>/buildings.json`
   and its 25 terrain tiles in `data/<town>/terrain/` (about 11 MB in all)
 
 On the web (GitHub Pages or any HTTPS host), `sw.js` precaches every file on the first visit.
@@ -56,7 +56,8 @@ viewport and an emulated landscape iPhone, then:
 - kid mode (desktop with keys, phone with a real touch-stick drag): autopilot, landing, walking to the chimney by the arrow,
   throwing into every stocking, the fireplace and sleigh glows, house 2, and that houses grow in rooms and stockings
 - (desktop) unlocks Innsbruck, picks it and Pilot on the menu, checks it loads from the folder, that Pilot's clock is
-  tighter than Cadet's, and that Pilot starts in manual
+  tighter than Cadet's, that Pilot starts in manual and that close drops apply; then unlocks Lauterbrunnen as a Pilot,
+  checks its roofs span 300+ m of height and that the lock needs a low, close approach, and that Cadet keeps it locked
 - fails on any page error
 - blocks every request that leaves the local server, so the game must load from the folder alone
 - simulates a landscape notch on the phone and checks the HUD stays clear of the buttons
@@ -105,7 +106,9 @@ The menu switch picks one of three ways to play: **Kid** (house visits), **Cadet
 
 - Each level lights up a few chimneys Santa missed. Deliver them all before the ☀ clock reaches 0:00 and the sun comes up.
 - Every three levels the sleigh flies to a steeper town: **Helsinki** (levels 1–3, flat), **Bergen** (4–6, hills and a fjord),
-  then **Innsbruck** (7 and up, an Alpine valley under 2,300 m peaks). Towns are defined in `js/locations.js`.
+  then **Innsbruck** (7 and up, an Alpine valley under 2,300 m peaks). Pilots go on to **Lauterbrunnen** (10 and up), a narrow
+  Swiss valley between 300 m cliffs, with Wengen and Mürren on ledges high above, so chimneys sit at very different heights.
+  Kid and Cadet stay in Innsbruck. Towns are defined in `js/locations.js`.
 - Level 1 has 3 chimneys and about 2½ minutes. Each level adds one chimney (up to 12). Within a town, levels spread wider and pick
   chimneys more boxed in by taller buildings or rising ground, and the snow thickens. The sky brightens toward dawn as the clock runs down.
 - The time limit comes from a nearest-neighbour route through the chimneys, plus time for climbs, so every level is beatable.
@@ -120,6 +123,11 @@ The menu switch picks one of three ways to play: **Kid** (house visits), **Cadet
 | Spare presents | half the chimneys, at least 3 | 2 |
 | Crash | −8 s | −15 s |
 | Start | assist as set | manual |
+| Close drops | no | lock range shrinks from 900 m (level 1) to 250 m (level 12), and only locks from 220 m down to 60 m above the roof |
+
+With close drops every Pilot delivery is a dive: get down near the roof, lock, fire and pull out before the next building
+or slope. A dashed red box marks a chimney in your sights that is too far below you, with how many metres to drop. The
+clock allows extra time per chimney for the dives.
 
 Tuning lives in `levelSpec()` in `js/levels.js` and `DIFFICULTY` in `js/main.js`.
 

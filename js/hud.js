@@ -200,6 +200,25 @@ export class Hud {
       }
     }
 
+    // Close drops: a chimney in the sights but the sleigh is too high to lock it.
+    if (lock.tooHigh && !lock.locked && !lock.candidate) {
+      const p = this.project(camera, lock.tooHigh.pos);
+      if (p.front) {
+        ctx.save();
+        const r = 14 * k;
+        ctx.strokeStyle = WARN;
+        ctx.fillStyle = WARN;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([3, 4]);
+        ctx.strokeRect(p.x - r, p.y - r, r * 2, r * 2);
+        ctx.setLineDash([]);
+        ctx.textAlign = 'center';
+        ctx.font = `bold ${Math.round(13 * k)}px ui-monospace, Menlo, Consolas, monospace`;
+        ctx.fillText(`TOO HIGH ▼${Math.ceil(lock.tooHighBy)} m`, p.x, p.y + r + 16 * k);
+        ctx.restore();
+      }
+    }
+
     // Lock brackets + info.
     if (lock.locked && lock.target) {
       const t = lock.target;

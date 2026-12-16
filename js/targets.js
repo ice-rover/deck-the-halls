@@ -147,11 +147,15 @@ export class Targets {
       const d = v.length();
       return { d, a: Math.acos(clamp(v.dot(forward) / Math.max(d, 1e-6), -1, 1)) };
     };
+    // Close drops (Pilot): no lock while the sleigh is too far above the roof.
+    const maxAbove = cfg.maxAbove ?? Infinity;
+    const above = (t) => camPos.y - t.base.y;
     const valid = (t, maxAngle) => {
       if (!t || t.state !== 'open') return false;
       const { d, a } = angleTo(t);
-      return d <= cfg.range && d >= cfg.minRange && a <= maxAngle;
+      return d <= cfg.range && d >= cfg.minRange && a <= maxAngle && above(t) <= maxAbove * 1.25;
     };
+    L.tooHigh = null;
 
     if (L.locked && !valid(L.target, cfg.keepCone)) {
       L.locked = false;
@@ -165,6 +169,10 @@ export class Targets {
       if (t.state !== 'open') continue;
       const { d, a } = angleTo(t);
       if (d > cfg.range || d < cfg.minRange || a > cone) continue;
+      if (above(t) > maxAbove) {
+        if (!L.tooHigh || a < L.tooHighAngle) { L.tooHigh = t; L.tooHighAngle = a; L.tooHighBy = above(t) - maxAbove; }
+        continue;
+      }
       const score = a + d * 0.0004;
       if (score < bestScore) {
         bestScore = score;

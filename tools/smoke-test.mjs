@@ -248,7 +248,7 @@ async function run(name, ctxOpts, { touch }) {
     await page.click('#btn-free'); // Menu
     await page.evaluate(() => { __deck.settings.level = 7; __deck.showMenu(); });
     const towns = await page.evaluate(() => [...document.querySelectorAll('#towns button')].map((b) => `${b.dataset.town}:${b.disabled ? 'locked' : 'open'}`).join(' '));
-    ok(towns === 'helsinki:open bergen:open innsbruck:open', `menu lists unlocked towns (${towns})`);
+    ok(towns === 'helsinki:open bergen:open innsbruck:open lauterbrunnen:locked', `menu lists unlocked towns, Lauterbrunnen is Pilot only (${towns})`);
     await page.click('#towns button[data-town="innsbruck"]');
     await page.click('.difficulty label:last-child');
     const label = await page.textContent('#btn-start');
@@ -264,13 +264,56 @@ async function run(name, ctxOpts, { touch }) {
     });
     ok(/snapshot/.test(inn.src) && /25 terrain tiles/.test(inn.src) && !/remote/.test(inn.src) && external.length === 0, `Innsbruck loads from the folder: ${inn.src}`);
     ok(/Innsbruck, Austria/.test(inn.title) && inn.y > 700, `Innsbruck briefing, spawn ${inn.y.toFixed(0)} m above sea level`);
-    ok(inn.pilotTime < inn.kidTime * 0.8 && inn.sack === inn.n + 2, `Pilot: ${inn.pilotTime} s vs Cadet ${inn.kidTime} s, ${inn.sack} presents for ${inn.n} chimneys`);
+    ok(inn.pilotTime < inn.kidTime * 0.9 && inn.sack === inn.n + 2, `Pilot: ${inn.pilotTime} s vs Cadet ${inn.kidTime} s, ${inn.sack} presents for ${inn.n} chimneys`);
     await page.screenshot({ path: join(shots, `${name}-10-innsbruck-briefing.png`) });
     await page.click('#btn-start');
     await page.waitForTimeout(2000);
     const fl = await page.evaluate(() => ({ state: __deck.game.state, assist: __deck.sleigh.assist, agl: __deck.sleigh.pos.y - 0, crashes: __deck.game.crashLog.length }));
     ok(fl.state === 'playing' && !fl.assist && fl.crashes === 0, `Pilot starts in manual and flies in the valley without crashing`);
     await page.screenshot({ path: join(shots, `${name}-11-innsbruck.png`) });
+    const drop = await page.evaluate(() => ({ cfg: __deck.lockCfg(), brief: __deck.game.plan.closeDrops }));
+    ok(drop.brief && drop.cfg.range < 900 && drop.cfg.maxAbove < 200, `Pilot close drops at level 7: lock within ${drop.cfg.range} m, ${drop.cfg.maxAbove} m above the roof`);
+
+    // Pilot level 10 unlocks Lauterbrunnen, with close drops and roofs at very different heights.
+    await page.keyboard.press('Escape');
+    await until(page, () => __deck.game.state === 'paused');
+    await page.click('#btn-free'); // Menu
+    await page.evaluate(() => { __deck.settings.level = 10; __deck.showMenu(); });
+    const towns2 = await page.evaluate(() => [...document.querySelectorAll('#towns button')].map((b) => `${b.dataset.town}:${b.disabled ? 'locked' : 'open'}`).join(' '));
+    ok(/lauterbrunnen:open/.test(towns2), `Pilot at level 10 opens Lauterbrunnen (${towns2})`);
+    await page.click('#towns button[data-town="lauterbrunnen"]');
+    ok((await page.textContent('#btn-start')) === 'Play level 10', 'Lauterbrunnen offers level 10');
+    await page.click('#btn-start');
+    ok(await until(page, () => __deck.game.state === 'briefing' && /Lauterbrunnen/.test(__deck.worldSource), null, 60000), 'flies to Lauterbrunnen');
+    const lb = await page.evaluate(() => {
+      const D = __deck, T = D.targets, cfg = D.lockCfg();
+      const t = D.game.plan.targets[0];
+      const V = t.pos.constructor;
+      const tryAt = (dist, above) => {
+        Object.assign(T.lock, { locked: false, target: null, candidate: null, progress: 0 });
+        const cam = new V(t.pos.x - dist, t.base.y + above, t.pos.z);
+        const fwd = new V().subVectors(t.pos, cam).normalize();
+        for (let i = 0; i < 40; i++) T.updateLock(0.05, cam, fwd, cfg, false);
+        return T.lock.locked ? 'lock' : T.lock.tooHigh ? 'high' : 'none';
+      };
+      const ys = D.game.plan.targets.map((c) => c.base.y);
+      const res = { src: D.worldSource, body: document.querySelector('#overlay').innerText, spread: Math.max(...ys) - Math.min(...ys),
+        low: tryAt(150, cfg.maxAbove * 0.5), high: tryAt(150, cfg.maxAbove * 2), far: tryAt(cfg.range + 100, cfg.maxAbove * 0.5) };
+      Object.assign(T.lock, { locked: false, target: null, candidate: null, progress: 0 });
+      return res;
+    });
+    ok(/2\d{3} buildings/.test(lb.src) && /25 terrain tiles/.test(lb.src) && /Lauterbrunnen, Switzerland/.test(lb.body) && /Close drops/.test(lb.body), `Lauterbrunnen loads from the folder with a close-drop briefing: ${lb.src}`);
+    ok(lb.spread > 300, `level 10 roofs span ${lb.spread.toFixed(0)} m of height`);
+    ok(lb.low === 'lock' && lb.high === 'high' && lb.far === 'none', `close drops: low ${lb.low}, too high ${lb.high}, too far ${lb.far}`);
+    await page.screenshot({ path: join(shots, `${name}-12-lauterbrunnen-briefing.png`) });
+    await page.click('#btn-start');
+    await page.waitForTimeout(2000);
+    const fl2 = await page.evaluate(() => ({ state: __deck.game.state, crashes: __deck.game.crashLog.length }));
+    ok(fl2.state === 'playing' && fl2.crashes === 0, 'flies up the Lauterbrunnen valley without crashing');
+    await page.screenshot({ path: join(shots, `${name}-13-lauterbrunnen.png`) });
+    await page.evaluate(() => { __deck.settings.difficulty = 'cadet'; __deck.showMenu(); });
+    const towns3 = await page.evaluate(() => [...document.querySelectorAll('#towns button')].map((b) => `${b.dataset.town}:${b.disabled ? 'locked' : 'open'}`).join(' '));
+    ok(/innsbruck:open lauterbrunnen:locked/.test(towns3) && /Pilot only/.test(await page.textContent('#towns')), `Cadet keeps Lauterbrunnen locked (${towns3})`);
     await page.evaluate(() => { __deck.settings.difficulty = 'cadet'; __deck.settings.level = 1; __deck.settings.town = 'helsinki'; });
   }
 

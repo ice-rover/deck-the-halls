@@ -3,7 +3,7 @@
 // any change to a cached file changes VERSION, which makes browsers update.
 
 // <generated>
-const VERSION = '31494f97c467';
+const VERSION = 'a985299278df';
 const FILES = [
   "./",
   "css/style.css",
@@ -85,6 +85,32 @@ const FILES = [
   "data/innsbruck/terrain/13/4357/2872.png",
   "data/innsbruck/terrain/13/4357/2873.png",
   "data/innsbruck/terrain/13/4357/2874.png",
+  "data/lauterbrunnen/buildings.json",
+  "data/lauterbrunnen/terrain/13/4273/2893.png",
+  "data/lauterbrunnen/terrain/13/4273/2894.png",
+  "data/lauterbrunnen/terrain/13/4273/2895.png",
+  "data/lauterbrunnen/terrain/13/4273/2896.png",
+  "data/lauterbrunnen/terrain/13/4273/2897.png",
+  "data/lauterbrunnen/terrain/13/4274/2893.png",
+  "data/lauterbrunnen/terrain/13/4274/2894.png",
+  "data/lauterbrunnen/terrain/13/4274/2895.png",
+  "data/lauterbrunnen/terrain/13/4274/2896.png",
+  "data/lauterbrunnen/terrain/13/4274/2897.png",
+  "data/lauterbrunnen/terrain/13/4275/2893.png",
+  "data/lauterbrunnen/terrain/13/4275/2894.png",
+  "data/lauterbrunnen/terrain/13/4275/2895.png",
+  "data/lauterbrunnen/terrain/13/4275/2896.png",
+  "data/lauterbrunnen/terrain/13/4275/2897.png",
+  "data/lauterbrunnen/terrain/13/4276/2893.png",
+  "data/lauterbrunnen/terrain/13/4276/2894.png",
+  "data/lauterbrunnen/terrain/13/4276/2895.png",
+  "data/lauterbrunnen/terrain/13/4276/2896.png",
+  "data/lauterbrunnen/terrain/13/4276/2897.png",
+  "data/lauterbrunnen/terrain/13/4277/2893.png",
+  "data/lauterbrunnen/terrain/13/4277/2894.png",
+  "data/lauterbrunnen/terrain/13/4277/2895.png",
+  "data/lauterbrunnen/terrain/13/4277/2896.png",
+  "data/lauterbrunnen/terrain/13/4277/2897.png",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
   "icons/icon-512.png",

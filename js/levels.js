@@ -54,6 +54,12 @@ export function levelSpec(level, { slack = [1.9, 1.35], fog = 0.00032 } = {}) {
     slack: lerp(slack[0], slack[1], k), // time allowance over a brisk flight of the route
     fog: fog * (1 + 0.3 * inTown), // the snowstorm thickens through each town (fog is set per town so mountains stay visible)
     snow: lerp(1, 2.2, k), // snowfall speed
+    // Pilot close drops: the lock reaches less far each level, and only works
+    // when the sleigh is down near the roof, so every delivery is a dive.
+    drop: {
+      range: Math.round(lerp(900, 250, clamp((L - 1) / 11, 0, 1))),
+      height: Math.round(lerp(220, 60, clamp((L - 1) / 11, 0, 1))),
+    },
   };
 }
 
@@ -79,7 +85,7 @@ function routeLength(start, picks) {
 
 // Pick the chimneys for a level. The same level always picks the same chimneys,
 // so friends race the same night.
-export function planLevel(level, targets, spawn, { loc, slack } = {}) {
+export function planLevel(level, targets, spawn, { loc, slack, closeDrops = false } = {}) {
   const spec = levelSpec(level, { slack, fog: loc?.fog });
   const start = { x: spawn.x, y: spawn.y - 150, z: spawn.z }; // ~ the ground under the start
   const rng = mulberry32(1000 + level * 7919);
@@ -109,6 +115,8 @@ export function planLevel(level, targets, spawn, { loc, slack } = {}) {
 
   // ~55 m/s average with turns, ~6 m/s of climb, plus time to line up each chimney.
   const { total: route, climb } = routeLength(start, picks);
-  const time = Math.round(((route / 55 + climb / 6 + picks.length * 9) * spec.slack + 15) / 5) * 5;
-  return { ...spec, targets: picks, time, route, climb };
+  // Close drops cost a dive and a pull-out at each chimney.
+  const dive = closeDrops ? (900 - spec.drop.range) / 60 : 0;
+  const time = Math.round(((route / 55 + climb / 6 + picks.length * (9 + dive)) * spec.slack + 15) / 5) * 5;
+  return { ...spec, closeDrops, targets: picks, time, route, climb };
 }

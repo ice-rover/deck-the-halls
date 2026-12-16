@@ -200,11 +200,20 @@ const DIFFICULTY = {
   pilot: {
     name: 'Pilot', slack: [1.15, 0.9], crashTime: 15, spare: () => 2,
     lock: { ...CONFIG.lock, cone: 4.5 * DEG, keepCone: 9 * DEG, acquireTime: 0.5, assistConeBonus: 1 * DEG },
-    startManual: true,
+    startManual: true, closeDrops: true,
   },
 };
 const diff = () => DIFFICULTY[settings.difficulty] || DIFFICULTY.cadet;
 const kidMode = () => settings.difficulty === 'kid';
+// The lock rules for this moment: a Pilot level adds its close-drop limits.
+function lockCfg() {
+  if (game.mode !== 'levels') return CONFIG.lock;
+  const p = game.plan;
+  if (!p?.closeDrops) return diff().lock;
+  return { ...diff().lock, range: p.drop.range, maxAbove: p.drop.height };
+}
+const pilotMode = () => settings.difficulty === 'pilot';
+const townFor = (level) => locationForLevel(level, { pilot: pilotMode() });
 const bestKey = () => (settings.difficulty === 'pilot' ? 'bestRunPilot' : 'bestRun');
 
 // Reset the round. `active` limits which chimneys are open (a level's list).
@@ -232,7 +241,7 @@ function setWeather(spec) {
 // Show the level briefing; the clock starts when the player presses Go.
 // Loads the level's town first if the sleigh is somewhere else.
 async function briefLevel(level, { freshRun = false } = {}) {
-  const loc = locationForLevel(level);
+  const loc = townFor(level);
   if (world?.loc !== loc) {
     game.state = 'loading';
     showOverlay({ title: `Flying to ${loc.name}…`, sub: loc.country });
@@ -244,14 +253,15 @@ async function briefLevel(level, { freshRun = false } = {}) {
   game.levelStartScore = game.score;
   settings.town = loc.id;
   saveSettings();
-  game.plan = planLevel(level, targets, world.spawn, { loc, slack: diff().slack });
+  game.plan = planLevel(level, targets, world.spawn, { loc, slack: diff().slack, closeDrops: !!diff().closeDrops });
   const n = game.plan.targets.length;
   game.timeLeft = game.plan.time;
   resetRound(game.plan.targets, n + diff().spare(n));
   setWeather(game.plan);
   game.state = 'briefing';
   const arriving = level === firstLevelOf(loc);
-  const extra = level % 3 === 0 ? ' Some chimneys are tucked away where they are hard to reach.' : '';
+  let extra = level % 3 === 0 ? ' Some chimneys are tucked away where they are hard to reach.' : '';
+  if (game.plan.closeDrops) extra += ` Close drops: presents lock within ${game.plan.drop.range} m, and only from ${game.plan.drop.height} m or less above the roof.`;
   showOverlay({
     title: arriving ? `${loc.name}, ${loc.country}` : `Level ${level}`,
     sub: `${arriving ? `Level ${level} · ` : ''}Santa missed ${n} present${n === 1 ? '' : 's'}!`,
@@ -380,7 +390,7 @@ function step(dt) {
   if (input.actions.assist) toggleAssist();
   sleigh.update(dt, input.controls, surfaceAt);
 
-  const lock = targets.updateLock(dt, sleigh.pos, sleigh.fwd, game.mode === 'levels' ? diff().lock : CONFIG.lock, sleigh.assist);
+  const lock = targets.updateLock(dt, sleigh.pos, sleigh.fwd, lockCfg(), sleigh.assist);
   touch.setFireReady(lock.locked);
   if (input.actions.fire) fire();
   presents.update(dt);
@@ -427,7 +437,7 @@ function gameOver() {
     const newBest = game.score > (settings[k] || 0);
     settings[k] = Math.max(settings[k] || 0, game.score);
     saveSettings();
-    const nextLoc = locationForLevel(L + 1);
+    const nextLoc = townFor(L + 1);
     const moving = nextLoc !== world.loc;
     showOverlay({
       title: `Level ${L} complete!`,
@@ -572,12 +582,12 @@ function showOverlay(opts) {
   setButton('#btn-free', opts.tertiary);
 }
 
-const unlocked = (loc) => firstLevelOf(loc) <= (settings.level || 1);
+const unlocked = (loc) => (!loc.pilotOnly || pilotMode()) && firstLevelOf(loc) <= (settings.level || 1);
 
 // The level to play in a town: where you got to, if that's in this town.
 function levelInTown(loc) {
   const reached = settings.level || 1;
-  return locationForLevel(reached) === loc ? reached : firstLevelOf(loc);
+  return townFor(reached) === loc ? reached : firstLevelOf(loc);
 }
 
 function renderTowns(selected) {
@@ -590,7 +600,8 @@ function renderTowns(selected) {
     b.disabled = !open;
     b.className = loc === selected ? 'selected' : '';
     b.dataset.town = loc.id;
-    b.innerHTML = `<b>${open ? '' : '🔒 '}${loc.name}</b><small>${open ? `levels ${firstLevelOf(loc)}+` : `reach level ${firstLevelOf(loc)}`}</small>`;
+    const why = loc.pilotOnly && !pilotMode() ? 'Pilot only' : `reach level ${firstLevelOf(loc)}`;
+    b.innerHTML = `<b>${open ? '' : '🔒 '}${loc.name}</b><small>${open ? `levels ${firstLevelOf(loc)}+` : why}</small>`;
     b.addEventListener('click', () => {
       settings.town = loc.id;
       saveSettings();
@@ -628,7 +639,7 @@ function showMenu() {
     full: true,
     title: 'Deck the Halls',
     sub: best ? `${diff().name} best score ${best} · reached level ${settings.level || 1}` : 'Christmas Eve, from Helsinki to the Alps',
-    body: 'Santa missed some presents! Fly the sleigh and deliver them before sunrise. Every three levels you fly to a new town, from flat Helsinki to the hills of Bergen and the mountains of Innsbruck.',
+    body: `Santa missed some presents! Fly the sleigh and deliver them before sunrise. Every three levels you fly to a new town, from flat Helsinki to the hills of Bergen and the mountains of Innsbruck.${pilotMode() ? ' Pilots go on to the cliffs of Lauterbrunnen, where every drop is a dive.' : ''}`,
     primary: [`Play level ${lvl}${lvl === first ? '' : ` in ${loc.name}`}`, () => briefLevel(lvl, { freshRun: true })],
     secondary: lvl !== first ? [`Level ${first}`, () => briefLevel(first, { freshRun: true })] : null,
     tertiary: [`Free flight: ${loc.name}`, () => startFreeFlight(loc)],
@@ -796,4 +807,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 
 // Debug handle for the console and automated smoke tests.
-window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack }), get world() { return world; }, settings, loadWorld, LOCATIONS, adventure, briefHouse, startHouse };
+window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack, closeDrops: !!diff().closeDrops }), lockCfg, get world() { return world; }, settings, loadWorld, LOCATIONS, adventure, briefHouse, startHouse };
