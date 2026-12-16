@@ -71,6 +71,7 @@ function routeLength(start, picks) {
   let at = start;
   let total = 0;
   let climb = 0;
+  const order = [];
   const left = [...picks];
   while (left.length) {
     let bi = 0;
@@ -78,9 +79,10 @@ function routeLength(start, picks) {
     total += dist2d(at, left[bi].pos);
     climb += Math.max(0, left[bi].pos.y - at.y);
     at = left[bi].pos;
+    order.push(left[bi]);
     left.splice(bi, 1);
   }
-  return { total, climb };
+  return { total, climb, order };
 }
 
 // Pick the chimneys for a level. The same level always picks the same chimneys,
@@ -114,9 +116,10 @@ export function planLevel(level, targets, spawn, { loc, slack, closeDrops = fals
   if (picks.length < spec.count) picks = pool.slice(0, spec.count);
 
   // ~55 m/s average with turns, ~6 m/s of climb, plus time to line up each chimney.
-  const { total: route, climb } = routeLength(start, picks);
+  const { total: route, climb, order } = routeLength(start, picks);
   // Close drops cost a dive and a pull-out at each chimney.
   const dive = closeDrops ? (900 - spec.drop.range) / 60 : 0;
-  const time = Math.round(((route / 55 + climb / 6 + picks.length * (9 + dive)) * spec.slack + 15) / 5) * 5;
-  return { ...spec, closeDrops, targets: picks, time, route, climb };
+  // Plus a few seconds a leg to line up the reindeer's carrot ring.
+  const time = Math.round(((route / 55 + climb / 6 + picks.length * (12 + dive)) * spec.slack + 15) / 5) * 5;
+  return { ...spec, closeDrops, targets: picks, order, start, time, route, climb };
 }

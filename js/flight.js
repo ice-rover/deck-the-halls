@@ -23,6 +23,7 @@ export class Sleigh {
     this.up = new THREE.Vector3(0, 1, 0);
     this.speed = cfg.startSpeed;
     this.throttle = cfg.startThrottle;
+    this.maxThrottle = 1; // lowered while the reindeer are tired
     this.assist = true;
     this.stall = 0;
     this.groundWarning = false;
@@ -66,7 +67,7 @@ export class Sleigh {
   update(dt, controls, surfaceAt) {
     const c = this.cfg;
     this.#axes();
-    this.throttle = clamp(controls.throttle, 0, 1);
+    this.throttle = clamp(controls.throttle, 0, this.maxThrottle);
     let pitchIn = controls.pitch;
     let rollIn = controls.roll;
     const yawIn = controls.yaw;

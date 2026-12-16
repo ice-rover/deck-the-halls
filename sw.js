@@ -3,7 +3,7 @@
 // any change to a cached file changes VERSION, which makes browsers update.
 
 // <generated>
-const VERSION = 'a985299278df';
+const VERSION = 'aa132c9beb60';
 const FILES = [
   "./",
   "css/style.css",
@@ -120,6 +120,7 @@ const FILES = [
   "js/buildings.js",
   "js/config.js",
   "js/fallback.js",
+  "js/feed.js",
   "js/flight.js",
   "js/geo.js",
   "js/hud.js",

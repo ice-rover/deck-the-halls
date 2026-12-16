@@ -190,6 +190,39 @@ async function run(name, ctxOpts, { touch }) {
   ok(cr.n === before.n + 1 && cr.p === before.p && before.t - cr.t >= 8 && cr.y > 100,
     `crash costs 8 s of night and respawns high (clock ${before.t.toFixed(0)}→${cr.t.toFixed(0)} s, alt ${cr.y.toFixed(0)})`);
 
+  // Reindeer food: fly through a carrot ring to top up their energy; an empty tank tires them.
+  const fd = await page.evaluate(async () => {
+    const D = __deck, F = D.feed;
+    const wait = async (secs) => { const t0 = D.game.time; while (D.game.time - t0 < secs) await new Promise((r) => setTimeout(r, 100)); };
+    const out = { rings: F.rings.length, enabled: F.enabled };
+    const ring = F.rings[0];
+    const hd = (Math.atan2(ring.normal.x, -ring.normal.z) * 180) / Math.PI;
+    D.sleigh.reset({ x: ring.pos.x - ring.normal.x * 100, y: ring.pos.y, z: ring.pos.z - ring.normal.z * 100, heading: hd });
+    D.sleigh.assist = true;
+    D.game.invuln = 99;
+    F.jump();
+    F.energy = 0.2;
+    const score = D.game.score;
+    await wait(1);
+    out.drained = F.energy < 0.2;
+    await wait(3);
+    out.fed = F.energy > 0.5 && D.game.score - score === 25 && !F.ready(ring, D.game.time);
+    // Away from every ring, high up, with an empty tank.
+    D.sleigh.reset({ x: ring.pos.x + ring.normal.x * 300, y: ring.pos.y + 400, z: ring.pos.z + ring.normal.z * 300, heading: hd + 180 });
+    F.jump();
+    F.energy = 0.001;
+    await wait(0.5);
+    out.tired = F.tired && D.sleigh.maxThrottle < 0.5 && D.sleigh.throttle <= D.sleigh.maxThrottle;
+    F.energy = 1;
+    await wait(0.2);
+    out.recovered = D.sleigh.maxThrottle === 1;
+    D.game.invuln = 0;
+    return out;
+  });
+  ok(fd.enabled && fd.rings >= 1 && fd.drained, `${fd.rings} carrot rings on the route, the reindeer's energy drains`);
+  ok(fd.fed, 'flying through a carrot ring feeds the reindeer (+25)');
+  ok(fd.tired && fd.recovered, 'an empty tank tires the reindeer and holds the throttle down');
+
   // Pause / resume.
   if (touch) await page.tap('#btn-pause');
   else await page.keyboard.press('Escape');
@@ -239,7 +272,7 @@ async function run(name, ctxOpts, { touch }) {
   await page.click('#btn-restart'); // Menu
   await page.click('#btn-free');
   const free = await page.evaluate(() => ({ state: __deck.game.state, mode: __deck.game.mode, open: __deck.targets.remaining, all: __deck.targets.list.length, p: __deck.game.presents }));
-  ok(free.state === 'playing' && free.mode === 'free' && free.open === free.all && free.p === 50, `free flight opens all ${free.open} chimneys with 50 presents`);
+  ok(free.state === 'playing' && free.mode === 'free' && free.open === free.all && free.p === 50 && !(await page.evaluate(() => __deck.feed.enabled)), `free flight opens all ${free.open} chimneys with 50 presents, no feeding`);
 
   if (!touch) {
     // Reaching level 7 unlocks Innsbruck: pick it on the menu, switch to Pilot, play.

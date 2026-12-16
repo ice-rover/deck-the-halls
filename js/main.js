@@ -14,6 +14,7 @@ import { setupSky, Snow } from './sky.js';
 import { SleighView } from './sleigh.js';
 import { Hud } from './hud.js';
 import { Adventure } from './adventure.js';
+import { Feed } from './feed.js';
 import { InputManager } from './input/manager.js';
 import { KeyboardSource } from './input/keyboard.js';
 import { TouchSource } from './input/touch.js';
@@ -52,6 +53,7 @@ const snow = new Snow(scene);
 const sleighView = new SleighView(camera);
 const hud = new Hud($('#hud'));
 const effects = new Effects(scene);
+const feed = new Feed(scene);
 
 const input = new InputManager({ throttle: CONFIG.flight.startThrottle, invertPitch: settings.invertPitch });
 input.addSource(new KeyboardSource());
@@ -135,6 +137,7 @@ function findSpawn(loc) {
 function loadWorld(loc) {
   if (world?.loc === loc) return Promise.resolve();
   if (loading?.loc === loc) return loading.promise;
+  feed.clear();
   const promise = (async () => {
     status(`Flying to ${loc.name}…`);
     $('#btn-start').disabled = true;
@@ -195,10 +198,12 @@ const multiplier = () => Math.min(5, 1 + Math.floor(game.streak / 3));
 const DIFFICULTY = {
   cadet: {
     name: 'Cadet', slack: [1.9, 1.35], crashTime: 8, spare: (n) => Math.max(3, Math.ceil(n / 2)),
+    feed: { radius: 30, clearance: 45, tank: 100, refill: 0.6, regrow: 25 },
     lock: CONFIG.lock, startManual: false,
   },
   pilot: {
     name: 'Pilot', slack: [1.15, 0.9], crashTime: 15, spare: () => 2,
+    feed: { radius: 16, clearance: 20, tank: 65, refill: 0.45, regrow: 30 },
     lock: { ...CONFIG.lock, cone: 4.5 * DEG, keepCone: 9 * DEG, acquireTime: 0.5, assistConeBonus: 1 * DEG },
     startManual: true, closeDrops: true,
   },
@@ -224,6 +229,10 @@ function resetRound(active, presentsInSack) {
   });
   targets.reset(active);
   presents.clear();
+  // Reindeer food rings along the level's route (not in free flight).
+  if (game.mode === 'levels' && game.plan) feed.setup(world.spawn, game.plan.order, surfaceAt, diff().feed);
+  else feed.clear();
+  sleigh.maxThrottle = 1;
   sleigh.reset(world.spawn);
   sleigh.assist = game.mode === 'levels' && diff().startManual ? false : settings.assist;
   input.setThrottle(CONFIG.flight.startThrottle);
@@ -261,6 +270,7 @@ async function briefLevel(level, { freshRun = false } = {}) {
   game.state = 'briefing';
   const arriving = level === firstLevelOf(loc);
   let extra = level % 3 === 0 ? ' Some chimneys are tucked away where they are hard to reach.' : '';
+  extra += ' Keep the reindeer fed: fly through the glowing carrot rings 🥕 on the way, or they tire and the sleigh slows right down.';
   if (game.plan.closeDrops) extra += ` Close drops: presents lock within ${game.plan.drop.range} m, and only from ${game.plan.drop.height} m or less above the roof.`;
   showOverlay({
     title: arriving ? `${loc.name}, ${loc.country}` : `Level ${level}`,
@@ -369,6 +379,7 @@ function crash() {
   }
   const y = surfaceAt(sleigh.pos.x, sleigh.pos.z) + 150;
   sleigh.reset({ x: sleigh.pos.x, y, z: sleigh.pos.z, heading: sleigh.heading }, CONFIG.flight.startSpeed);
+  feed.jump();
   input.setThrottle(CONFIG.flight.startThrottle);
   targets.releaseLock();
   game.invuln = 1.5;
@@ -382,6 +393,22 @@ function toggleAssist() {
   hud.flash(sleigh.assist ? 'STEERING ASSIST ON' : 'STEERING ASSIST OFF', { time: 1.2 });
 }
 
+// Reindeer energy: drains as they fly; a carrot ring tops it up.
+function updateFeed(dt) {
+  if (!feed.enabled) return;
+  const before = feed.energy;
+  const ring = feed.update(dt, sleigh.pos, input.controls.throttle, game.time);
+  if (ring) {
+    game.score += 25;
+    effects.burst(ring.pos, { color: 0xff9a3c, count: 50, speed: 8, life: 1.0, size: 1.5 });
+    effects.burst(ring.pos, { color: 0x6dff7a, count: 30, speed: 6, life: 0.9, size: 1.2 });
+    hud.flash('🥕 REINDEER FED +25', { color: '#ff9a3c', time: 1.5 });
+  }
+  if (before >= 0.25 && feed.energy < 0.25) hud.flash('REINDEER HUNGRY! FLY THROUGH A CARROT RING', { color: '#ff9a3c', time: 3 });
+  if (before > 0 && feed.energy <= 0) hud.flash('REINDEER TIRED: THE SLEIGH IS SLOWING', { color: '#ff5a4f', time: 3 });
+  sleigh.maxThrottle = feed.tired ? 0.3 : 1;
+}
+
 function step(dt) {
   game.time += dt;
   game.cooldown = Math.max(0, game.cooldown - dt);
@@ -390,6 +417,7 @@ function step(dt) {
   if (input.actions.assist) toggleAssist();
   sleigh.update(dt, input.controls, surfaceAt);
 
+  updateFeed(dt);
   const lock = targets.updateLock(dt, sleigh.pos, sleigh.fwd, lockCfg(), sleigh.assist);
   touch.setFireReady(lock.locked);
   if (input.actions.fire) fire();
@@ -504,6 +532,7 @@ function leaveKid() {
 async function briefHouse(house) {
   const loc = locationForLevel(house);
   leaveKid();
+  feed.clear();
   if (world?.loc !== loc) {
     game.state = 'loading';
     showOverlay({ title: `Flying to ${loc.name}…`, sub: loc.country });
@@ -627,6 +656,7 @@ function showKidMenu() {
 function showMenu() {
   game.state = 'menu';
   presents?.clear();
+  feed.clear();
   leaveKid();
   setWeather(null);
   if (kidMode()) return showKidMenu();
@@ -755,6 +785,7 @@ function frame(now) {
   sleighView.update(clock, kid ? adventure.flySpeed || 50 : sleigh.speed);
   effects.update(dt);
   if (targets) targets.updateBeacons(camera.position, clock);
+  if (feed.enabled) feed.animate(game.time);
   renderer.render(kid ? adventure.activeScene : scene, camera);
 
   if (kid) {
@@ -775,6 +806,11 @@ function frame(now) {
         multiplier: multiplier(),
         level: game.mode === 'levels' ? game.level : 0,
         timeLeft: game.mode === 'levels' ? game.timeLeft : null,
+        feed: feed.enabled ? {
+          energy: feed.energy, hungry: feed.hungry, tired: feed.tired,
+          rings: feed.rings.map((r) => ({ pos: r.pos, ready: feed.ready(r, game.time) })),
+          nearest: feed.nearestReady(p, game.time),
+        } : null,
       },
       game.state === 'playing' ? dt : 0,
     );
@@ -807,4 +843,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 
 // Debug handle for the console and automated smoke tests.
-window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack, closeDrops: !!diff().closeDrops }), lockCfg, get world() { return world; }, settings, loadWorld, LOCATIONS, adventure, briefHouse, startHouse };
+window.__deck = { feed, game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack, closeDrops: !!diff().closeDrops }), lockCfg, get world() { return world; }, settings, loadWorld, LOCATIONS, adventure, briefHouse, startHouse };

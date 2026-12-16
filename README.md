@@ -50,7 +50,8 @@ viewport and an emulated landscape iPhone, then:
 - banks with the keyboard and with a real touch drag on the stick
 - moves the throttle slider and toggles assist
 - starts level 1 from the menu and its briefing, and checks the sunrise clock runs
-- crashes (costs 8 s), pauses, resumes and empties the sack to end the round
+- crashes (costs 8 s), feeds the reindeer through a carrot ring and lets their energy run out, pauses, resumes and
+  empties the sack to end the round
 - lets the clock run out (sunrise), clears level 1 and checks level 2 has more chimneys
 - opens free flight from the menu
 - kid mode (desktop with keys, phone with a real touch-stick drag): autopilot, landing, walking to the chimney by the arrow,
@@ -115,6 +116,10 @@ The menu switch picks one of three ways to play: **Kid** (house visits), **Cadet
   The same level always picks the same chimneys, so friends can race the same night.
 - Reaching a town unlocks it on the menu, so you can jump straight there. Progress and best scores are kept in localStorage.
 - Clearing a level adds a bonus: 20 points per second left and 25 per spare present.
+- **Feed the reindeer.** The team burns energy as it flies (faster at high throttle), shown by the 🦌 bar under the score.
+  Each leg of the route has a glowing green ring with a carrot in it: fly through it for +25 and a top-up. An eaten ring
+  grows back after half a minute. Below a quarter the bar blinks and an orange 🥕 arrow points to the nearest ring; when it
+  is empty the reindeer are tired and the throttle is held to 30% until you feed them. Code: `js/feed.js`.
 
 | | Cadet | Pilot |
 |---|---|---|
@@ -123,6 +128,7 @@ The menu switch picks one of three ways to play: **Kid** (house visits), **Cadet
 | Spare presents | half the chimneys, at least 3 | 2 |
 | Crash | −8 s | −15 s |
 | Start | assist as set | manual |
+| Carrot rings | 30 m radius, 45 m clear of roofs; a full tank lasts ~100 s, a ring refills 60% | 16 m radius, 20 m clear; ~65 s, refills 45% |
 | Close drops | no | lock range shrinks from 900 m (level 1) to 250 m (level 12), and only locks from 220 m down to 60 m above the roof |
 
 With close drops every Pilot delivery is a dive: get down near the roof, lock, fire and pull out before the next building
@@ -169,6 +175,7 @@ js/input/           InputManager + keyboard / touch / gamepad sources
 js/hud.js           canvas HUD
 js/targets.js       chimney selection, beacons, reticle lock
 js/levels.js        level plans: which chimneys, time to sunrise, weather
+js/feed.js          reindeer energy and the carrot rings to fly through
 js/locations.js     the towns, in level order
 js/adventure.js     Kid mode: autopilot, roof walking, orbs, throwing presents
 js/interior.js      Kid mode: rooms, furniture, stockings and fireplace for a house number

@@ -8,6 +8,7 @@ const HUD = '#7dffb2';
 const HUD_DIM = 'rgba(125,255,178,0.55)';
 const WARN = '#ff5a4f';
 const GOLD = '#ffc93c';
+const FEED = '#ff9a3c'; // carrot orange: reindeer food rings and energy
 const DEG = 180 / Math.PI;
 const MARKER_RANGE = 1500;
 const MARKER_MAX = 30;
@@ -76,6 +77,7 @@ export class Hud {
     this.#headingTape(cx, 34 * k, s.sleigh.heading, k);
     this.#readouts(cx, cy, s, k);
     this.#targets(s, k);
+    if (s.feed) this.#feed(s, k);
     this.#reticle(cx, cy, s.lock, k);
     this.#status(s, k);
     this.#messages(dt, cx, h * 0.3, k);
@@ -279,6 +281,58 @@ export class Hud {
     }
   }
 
+  // Reindeer food: rings in view get a carrot-orange circle; when the team is
+  // hungry an orange arrow points to the nearest ring off-screen.
+  #feed(s, k) {
+    const ctx = this.ctx;
+    const { camera, feed, sleigh } = s;
+    const pos = sleigh.pos;
+    ctx.save();
+    ctx.strokeStyle = FEED;
+    ctx.fillStyle = FEED;
+    ctx.lineWidth = 2;
+    ctx.textAlign = 'center';
+    for (const r of feed.rings) {
+      if (!r.ready) continue;
+      const d = r.pos.distanceTo(pos);
+      if (d > 2500) continue;
+      const p = this.project(camera, r.pos);
+      if (!p.front || p.x < 0 || p.x > this.w || p.y < 0 || p.y > this.h) continue;
+      ctx.globalAlpha = clamp(1.4 - d / 2500, 0.35, 1);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 9 * k, 0, Math.PI * 2);
+      ctx.stroke();
+      if (d < 1200) ctx.fillText(`🥕 ${formatDistance(d)}`, p.x, p.y + 20 * k);
+    }
+    ctx.globalAlpha = 1;
+    const n = feed.nearest;
+    if (n && feed.energy < 0.4) {
+      const p = this.project(camera, n.pos);
+      const onScreen = p.front && p.x > 0 && p.x < this.w && p.y > 0 && p.y < this.h;
+      if (!onScreen) {
+        _v.copy(n.pos).applyMatrix4(camera.matrixWorldInverse);
+        let dx = _v.x;
+        let dy = -_v.y;
+        if (Math.hypot(dx, dy) < 1e-3) dy = 1;
+        const ang = Math.atan2(dy, dx);
+        const ax = this.w / 2 + Math.cos(ang) * this.w * 0.3;
+        const ay = this.h / 2 + Math.sin(ang) * this.h * 0.28;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.beginPath();
+        ctx.moveTo(14 * k, 0);
+        ctx.lineTo(-6 * k, -9 * k);
+        ctx.lineTo(-6 * k, 9 * k);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        ctx.fillText(`🥕 ${formatDistance(n.pos.distanceTo(pos))}`, ax - Math.cos(ang) * 30 * k, ay - Math.sin(ang) * 24 * k);
+      }
+    }
+    ctx.restore();
+  }
+
   #reticle(cx, cy, lock, k) {
     const ctx = this.ctx;
     const r = 22 * k;
@@ -308,6 +362,18 @@ export class Hud {
     ctx.fillStyle = HUD;
     ctx.fillText(`${s.score}`, left, top + 32 * k);
     ctx.font = `${Math.round(13 * k)}px ui-monospace, Menlo, Consolas, monospace`;
+    if (s.feed) {
+      // Reindeer energy: blinks when hungry, red and empty when tired.
+      const e = s.feed.energy;
+      const bw = 90 * k, bh = 8 * k, by = top + 50 * k, bx = left + 24 * k;
+      const blink = s.feed.hungry && Math.floor(performance.now() / 300) % 2 === 0;
+      ctx.fillStyle = e <= 0 ? WARN : FEED;
+      ctx.fillText('🦌', left, by + bh / 2);
+      ctx.strokeStyle = blink ? WARN : FEED;
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillStyle = e < 0.25 ? WARN : FEED;
+      ctx.fillRect(bx + 1, by + 1, Math.max(0, (bw - 2) * e), bh - 2);
+    }
 
     ctx.textAlign = 'right';
     ctx.fillStyle = HUD;
@@ -340,6 +406,7 @@ export class Hud {
       if (s.sleigh.stall > 0.05) ctx.fillText('STALL', this.w / 2, wy);
       else if (s.sleigh.groundWarning) ctx.fillText('PULL UP', this.w / 2, wy);
       else if (s.outOfBounds) ctx.fillText('TURN BACK TO TOWN', this.w / 2, wy);
+      else if (s.feed?.tired) ctx.fillText('REINDEER TIRED: FEED THEM 🥕', this.w / 2, wy);
     }
   }
 
