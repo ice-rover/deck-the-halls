@@ -102,8 +102,8 @@ function parkedSleigh(withTeam) {
 }
 
 export class Adventure {
-  constructor({ scene, camera, sky, sleighView, input, touch, sfx, getWorld, onHouseDone }) {
-    Object.assign(this, { scene, camera, sky, sleighView, input, touch, sfx, getWorld, onHouseDone });
+  constructor({ scene, camera, sky, sleighView, input, touch, getWorld, onHouseDone }) {
+    Object.assign(this, { scene, camera, sky, sleighView, input, touch, getWorld, onHouseDone });
     this.effects = new Effects(scene);
     this.phase = 'idle';
     this.time = 0;
@@ -421,7 +421,6 @@ export class Adventure {
   #fly(dt, fire) {
     if (fire && !this.fast) {
       this.fast = true;
-      this.sfx?.jingle();
       this.say('Faster, reindeer!');
     }
     const speed = FLY_SPEED * (this.fast ? 2.2 : 1);
@@ -562,7 +561,6 @@ export class Adventure {
     mesh.position.copy(from);
     ins.scene.add(mesh);
     this.thrown++;
-    this.sfx?.jingle();
     if (target) {
       const d = from.distanceTo(target.pos);
       const ctrl = from.clone().lerp(target.pos, 0.5);
@@ -578,7 +576,6 @@ export class Adventure {
     if (t.hit) return;
     t.hit = true;
     t.fill?.();
-    this.sfx?.hoHoHo();
     // A wrapped present peeks out of the top of the stocking.
     const gift = makePresentMesh(this.thrown + 3);
     gift.scale.setScalar(0.24);

@@ -101,11 +101,6 @@ The menu switch picks one of three ways to play: **Kid** (house visits), **Cadet
   farther from the chimney.
 - Progress (the next house) is kept in localStorage.
 
-**Sound** (`js/audio.js`): sleigh bells when a present is thrown or fired, and Santa's "ho ho ho" when one lands
-(a single bell instead if presents land in quick succession). Both are made with Web Audio when they play, so there are
-no audio files. Sound starts after the first touch or key press (a browser rule) and can be turned off on the menu.
-On iPhone, the ring/silent switch also mutes it.
-
 **Levels: "Santa missed some presents"** (Cadet and Pilot)
 
 - Each level lights up a few chimneys Santa missed. Deliver them all before the ☀ clock reaches 0:00 and the sun comes up.
@@ -169,7 +164,6 @@ js/levels.js        level plans: which chimneys, time to sunrise, weather
 js/locations.js     the towns, in level order
 js/adventure.js     Kid mode: autopilot, roof walking, orbs, throwing presents
 js/interior.js      Kid mode: rooms, furniture, stockings and fireplace for a house number
-js/audio.js         sound effects (Web Audio, no files)
 js/presents.js      present trajectories + particle effects
 js/buildings.js     OSM footprint extrusion, window textures, collision grid
 js/terrain.js       Terrarium heightfield + mesh

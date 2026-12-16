@@ -14,7 +14,6 @@ import { setupSky, Snow } from './sky.js';
 import { SleighView } from './sleigh.js';
 import { Hud } from './hud.js';
 import { Adventure } from './adventure.js';
-import { Sfx } from './audio.js';
 import { InputManager } from './input/manager.js';
 import { KeyboardSource } from './input/keyboard.js';
 import { TouchSource } from './input/touch.js';
@@ -27,7 +26,7 @@ const G = CONFIG.game;
 const SETTINGS_KEY = 'deck-the-halls.settings';
 const settings = {
   invertPitch: false, assist: true, best: 0, bestRun: 0, bestRunPilot: 0, level: 1, town: 'helsinki',
-  difficulty: 'cadet', house: 1, sound: true, v: 2,
+  difficulty: 'cadet', house: 1, v: 2,
 };
 try {
   const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
@@ -53,10 +52,6 @@ const snow = new Snow(scene);
 const sleighView = new SleighView(camera);
 const hud = new Hud($('#hud'));
 const effects = new Effects(scene);
-const sfx = new Sfx();
-sfx.enabled = settings.sound !== false;
-// Browsers only start audio after a touch or key press.
-for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => sfx.unlock(), { capture: true });
 
 const input = new InputManager({ throttle: CONFIG.flight.startThrottle, invertPitch: settings.invertPitch });
 input.addSource(new KeyboardSource());
@@ -316,7 +311,6 @@ function onHit(target) {
   game.score += pts;
   effects.burst(target.pos, { color: 0xffd75e, count: 90 });
   effects.burst(target.pos, { color: 0x3dff8a, count: 40, speed: 5 });
-  sfx.hoHoHo();
   hud.flash(`DELIVERED +${pts}${extra}`, { color: '#3dff8a' });
   const left = targets.remaining;
   if (game.mode === 'levels' && left > 0) hud.flash(`${left} to go`, { color: '#ffc93c', size: 0.75 });
@@ -337,7 +331,6 @@ function fire() {
   }
   game.cooldown = G.fireCooldown;
   game.presents--;
-  sfx.jingle();
   game.fired++;
   const L = targets.lock;
   if (L.locked && L.target) {
@@ -478,7 +471,7 @@ function freeFlightOver() {
 
 // ---------- kid mode: house visits ----------
 const adventure = new Adventure({
-  scene, camera, sky, sleighView, input, touch, sfx,
+  scene, camera, sky, sleighView, input, touch,
   getWorld: () => ({ targets, surfaceAt, terrain, city }),
   onHouseDone: houseDone,
 });
@@ -681,17 +674,6 @@ for (const sel of ['#btn-start', '#btn-restart', '#btn-free']) {
   $(sel).addEventListener('click', () => buttonActions.get(sel)?.());
 }
 
-const optSound = $('#opt-sound');
-optSound.checked = sfx.enabled;
-optSound.addEventListener('change', () => {
-  settings.sound = sfx.enabled = optSound.checked;
-  saveSettings();
-  if (sfx.enabled) {
-    sfx.unlock();
-    sfx.jingle(); // a sample, so you know it's on
-  }
-});
-
 const optInvert = $('#opt-invert');
 const optAssist = $('#opt-assist');
 optInvert.checked = settings.invertPitch;
@@ -814,4 +796,4 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 }
 
 // Debug handle for the console and automated smoke tests.
-window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack }), get world() { return world; }, settings, loadWorld, LOCATIONS, adventure, briefHouse, startHouse, sfx };
+window.__deck = { game, sleigh, input, offline, hud, get targets() { return targets; }, get city() { return city; }, get worldSource() { return worldSource; }, fire, newGame, briefLevel, startPlaying, startFreeFlight, showMenu, planLevel: (l) => planLevel(l, targets, world.spawn, { loc: world.loc, slack: diff().slack }), get world() { return world; }, settings, loadWorld, LOCATIONS, adventure, briefHouse, startHouse };

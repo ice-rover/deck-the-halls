@@ -133,8 +133,6 @@ async function run(name, ctxOpts, { touch }) {
     d: __deck.game.delivered, p: __deck.game.presents, s: __deck.game.score,
     marked: __deck.targets.list.filter((t) => t.state === 'delivered').length,
   }));
-  const snd = await page.evaluate(() => ({ ...__deck.sfx.played, state: __deck.sfx.ctx?.state }));
-  ok(snd.jingle >= 1 && snd.ho >= 1, `fire jingles and a delivery laughs (${snd.jingle} jingle, ${snd.ho} ho ho ho; audio ${snd.state})`);
   ok(g.d === 1 && g.p === g.sack - 1 && g.s >= 100 && g.marked === 1, `present delivered via ${touch ? 'FIRE button' : 'Space'} (score ${g.s}, presents ${g.p})`);
   await page.screenshot({ path: join(shots, `${name}-5-delivered.png`) });
 
@@ -360,8 +358,6 @@ async function runKid(name, ctxOpts, { touch }) {
     return { hit: a.inside.targets.filter((t) => t.hit).length, exit: a.exitOrb.visible };
   });
   ok(hits.hit === total && hits.exit, `${hits.hit} of ${total} stockings filled by throwing; the fireplace glow appears`);
-  const ksnd = await page.evaluate(() => __deck.sfx.played);
-  ok(ksnd.jingle >= total && ksnd.ho >= 1, `throws jingle (${ksnd.jingle}) and filled stockings laugh (${ksnd.ho})`);
   await page.evaluate(() => {
     const a = __deck.adventure;
     if (!a.inside) return;
